@@ -44,7 +44,7 @@ FUNDS = {
         "moneydj_id": "ACDD04",
         "keywords": ["安聯台灣科技"],
         "min_nav": 80.0,
-        "max_nav": 1200.0
+        "max_nav": 1500.0
     }
 }
 
@@ -71,11 +71,11 @@ def load_existing_data():
 
 
 def fetch_moneydj_full_history(session, moneydj_id, min_nav, max_nav):
-    """從 MoneyDJ 嘉實資訊抓取自 2021 年起完整歷史淨值"""
-    url = f"https://moneydj.com{moneydj_id}"
+    """從 MoneyDJ 嘉實資訊一次秒抓完整歷史淨值"""
+    base_url = "https://moneydj.com"
     out = {}
     try:
-        resp = session.get(url, headers=HEADERS, timeout=15)
+        resp = session.get(base_url, params={"a": moneydj_id}, headers=HEADERS, timeout=15)
         if resp.status_code != 200:
             return out
         parts = resp.text.strip().split(" ")
@@ -100,14 +100,19 @@ def fetch_moneydj_full_history(session, moneydj_id, min_nav, max_nav):
 
 
 def fetch_cnyes_full_history(session, cnyes_id, min_nav, max_nav):
-    """從鉅亨網基金 API 抓取完整歷史淨值（支援分頁抓滿 2021 至今）"""
+    """從鉅亨網基金 API 抓取完整歷史淨值"""
     out = {}
     end_ts = int(time.time())
     start_ts = int(datetime.datetime.strptime(START_DATE, "%Y-%m-%d").timestamp())
+    base_url = f"https://cnyes.com{cnyes_id}/nav"
     for page in range(1, 5):
-        url = f"https://cnyes.com{cnyes_id}/nav?startAt={start_ts}&endAt={end_ts}&page={page}&limit=500"
         try:
-            resp = session.get(url, headers=HEADERS, timeout=15)
+            resp = session.get(
+                base_url,
+                params={"startAt": start_ts, "endAt": end_ts, "page": page, "limit": 500},
+                headers=HEADERS,
+                timeout=15
+            )
             if resp.status_code != 200:
                 break
             items = resp.json().get("items", {}).get("data", [])
@@ -132,10 +137,10 @@ def fetch_cnyes_full_history(session, cnyes_id, min_nav, max_nav):
 def fetch_twse_stock_month(session, stock_no, year, month):
     """從 TWSE 證交所官方 API 抓取單月日收盤價補齊最新交易日"""
     date_param = f"{year}{month:02d}01"
-    url = f"https://twse.com.tw{date_param}&stockNo={stock_no}"
+    url = "https://twse.com.tw"
     out = {}
     try:
-        resp = session.get(url, headers=HEADERS, timeout=12)
+        resp = session.get(url, params={"response": "json", "date": date_param, "stockNo": stock_no}, headers=HEADERS, timeout=12)
         if resp.status_code != 200:
             return out
         data = resp.json()
@@ -165,10 +170,10 @@ def fetch_sitca_daily_nav(session, corp_id, target_date_str):
     """從投信投顧公會 (SITCA) 查詢指定投信於單一交易日的所有基金淨值"""
     roc_parts = target_date_str.split("-")
     roc_date = f"{int(roc_parts[0]) - 1911}/{roc_parts[1]}/{roc_parts[2]}"
-    url = "https://www.sitca.org.tw/ROC/Industry/IN2105.aspx"
+    url = "https://sitca.org.tw"
     nav_results = {}
     try:
-        resp_get = session.get(url, headers=HEADERS, timeout=15)
+        resp_get = session.get(url, headers=HEADERS, timeout=10)
         viewstate = re.search(r'id="__VIEWSTATE" value="([^"]+)"', resp_get.text)
         eventval = re.search(r'id="__EVENTVALIDATION" value="([^"]+)"', resp_get.text)
         viewstategen = re.search(r'id="__VIEWSTATEGENERATOR" value="([^"]+)"', resp_get.text)
@@ -183,7 +188,7 @@ def fetch_sitca_daily_nav(session, corp_id, target_date_str):
             "ctl00$ContentPlaceHolder1$ddlQ_Comid": corp_id,
             "ctl00$ContentPlaceHolder1$btnQuery": "查詢"
         }
-        resp_post = session.post(url, data=payload, headers=HEADERS, timeout=15)
+        resp_post = session.post(url, data=payload, headers=HEADERS, timeout=10)
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", resp_post.text, re.S)
         for r in rows:
             cols = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
@@ -202,8 +207,8 @@ def fetch_sitca_daily_nav(session, corp_id, target_date_str):
     return nav_results
 
 
-def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
-    """針對該投信旗下基金缺少的交易日自動向 SITCA 補齊淨值"""
+def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=15):
+    """僅針對最近 15 個交易日向 SITCA 補齊最新淨值，避免重打歷史造成超時"""
     now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
     checked = 0
     cursor = now_tw
@@ -223,7 +228,7 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
                                 if cfg["min_nav"] <= nav_v <= cfg["max_nav"]:
                                     corp_funds_map[fn][d_str] = nav_v
                                     break
-                time.sleep(0.25)
+                time.sleep(0.2)
             checked += 1
         cursor -= datetime.timedelta(days=1)
 def fetch_benchmark_history(session, ticker, existing_dict=None):
@@ -260,7 +265,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                 twse_data = fetch_twse_stock_month(session, stock_no, dt_obj.year, dt_obj.month)
                 if twse_data:
                     result.update(twse_data)
-                time.sleep(0.3)
+                time.sleep(0.2)
 
     except Exception as e:
         print(f"    [基準指標異常 {ticker}] {e}", flush=True)
@@ -286,7 +291,7 @@ def clean_and_validate_fund_navs(merged_all, benchmarks_data):
                 if prev_d in twii_dict and curr_d in twii_dict and twii_dict[prev_d] > 0:
                     twii_chg_pct = abs((twii_dict[curr_d] - twii_dict[prev_d]) / twii_dict[prev_d]) * 100
                     if twii_chg_pct > 0.3:
-                        print(f"?? [資料清洗] 清除異常重複淨值：{fund_name} {curr_d}（同前日 {nav_map[curr_d]}，大盤波動 {twii_chg_pct:.2f}%）", flush=True)
+                        print(f"🧹 [資料清洗] 清除異常重複淨值：{fund_name} {curr_d}（同前日 {nav_map[curr_d]}，大盤波動 {twii_chg_pct:.2f}%）", flush=True)
                         dates_to_remove.append(curr_d)
 
         for d in dates_to_remove:
@@ -310,13 +315,13 @@ def main():
     existing_benchmarks = existing.get("benchmarks", {})
     session = requests.Session()
 
-    # 1. 先更新大盤與 ETF 基準指標
+    # 1. 更新大盤與 ETF 基準指標
     benchmarks_out = dict(existing_benchmarks)
     for name, ticker in BENCHMARKS.items():
         print(f"Fetching benchmark: {name} ({ticker})...", flush=True)
         benchmarks_out[name] = fetch_benchmark_history(session, ticker, existing_benchmarks.get(name, {}))
 
-    # 2. 載入現有基金資料，若某檔基金筆數不足 300 筆（例如剛新增的安聯台灣科技），自動透過 MoneyDJ/鉅亨網一次補滿完整歷史
+    # 2. 載入現有基金資料，若某檔基金筆數不足 300 筆（例如安聯台灣科技），透過 MoneyDJ / 鉅亨網一次秒抓完整歷史
     merged_all = {}
     for name, cfg in FUNDS.items():
         records = dict(existing_funds.get(name, {}))
@@ -342,15 +347,15 @@ def main():
 
     clean_and_validate_fund_navs(merged_all, benchmarks_out)
 
-    # 3. 依投信分組執行 SITCA 官方修補空洞＋最新交易日補齊
+    # 3. 依投信分組僅針對近 15 個交易日執行 SITCA 官方最新淨值補齊（避免重打歷史超時）
     corps = {}
     for name, info in FUNDS.items():
         corp_id = info["sitca_corp"]
         corps.setdefault(corp_id, {})[name] = merged_all[name]
 
     for corp_id, corp_funds_map in corps.items():
-        print(f"Processing SITCA corp {corp_id}...", flush=True)
-        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120)
+        print(f"Processing SITCA corp {corp_id} (近 15 交易日同步)...", flush=True)
+        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=15)
         save_progress(merged_all, benchmarks_out)
         print(f"  -> 已即時保存 {corp_id} 進度至 data.json", flush=True)
 
