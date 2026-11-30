@@ -11,25 +11,32 @@ START_DATE = "2023-11-01"
 
 FUNDS = {
     "野村台灣運籌": {
-        "sitca_corp": "A0005",
+        "sitca_corp": "A0032",
         "fund_id": "20400862",
         "keywords": ["野村台灣運籌", "台灣運籌"],
         "min_nav": 50.0,
-        "max_nav": 350.0
+        "max_nav": 450.0
     },
     "野村優質(累積)": {
-        "sitca_corp": "A0005",
+        "sitca_corp": "A0032",
         "fund_id": "20400836",
         "keywords": ["野村優質", "優質基金"],
         "min_nav": 80.0,
         "max_nav": 450.0
     },
     "施羅德台灣樂活A": {
-        "sitca_corp": "A0032",
+        "sitca_corp": "A0042",
         "fund_id": "51990015",
         "keywords": ["施羅德台灣樂活", "台灣樂活"],
         "min_nav": 30.0,
         "max_nav": 200.0
+    },
+    "安聯台灣科技": {
+        "sitca_corp": "A0036",
+        "fund_id": "18480065",
+        "keywords": ["安聯台灣科技"],
+        "min_nav": 80.0,
+        "max_nav": 1200.0
     }
 }
 
