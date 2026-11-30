@@ -64,7 +64,7 @@
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       font-size: 12px;
     }
     .toggle-extra-btn {
@@ -78,7 +78,7 @@
       transition: all 0.15s ease;
     }
     .toggle-extra-btn.active {
-      background: rgba(41, 98, 255, 0.22);
+      background: rgba(41, 98, 255, 0.25);
       color: #ffffff;
       border-color: #2962ff;
       font-weight: bold;
@@ -96,13 +96,12 @@
   </style>
 </head>
 <body>
-
   <div id="statusBanner"></div>
 
   <!-- 附圖 1（最上方）：短週期 Z-Score -->
   <div class="chart-card">
     <div class="chart-header">
-      <div id="zShortTitle" class="chart-title">附圖 1：20 日短週期 Z-Score（敏感觸發雷達）</div>
+      <div id="zShortTitle" class="chart-title">附圖 1：15 日短週期 Z-Score（敏感觸發雷達）</div>
       <div class="legend-group">
         <span style="color:#00bcd4;">● 基金 ÷ 00935</span>
         <span style="color:#d500f9;">● 基金 ÷ 00865B</span>
@@ -120,7 +119,7 @@
   <!-- 附圖 2（第二張）：長週期 Z-Score -->
   <div class="chart-card">
     <div class="chart-header">
-      <div id="zLongTitle" class="chart-title">附圖 2：60 日長週期 Z-Score（趨勢定調主軸）</div>
+      <div id="zLongTitle" class="chart-title">附圖 2：40 日長週期 Z-Score（趨勢定調主軸）</div>
       <div class="legend-group">
         <span style="color:#00bcd4;">● 基金 ÷ 00935</span>
         <span style="color:#d500f9;">● 基金 ÷ 00865B</span>
@@ -135,22 +134,23 @@
     <div id="z60-chart" class="chart-box"></div>
   </div>
 
-  <!-- 附圖 3（第三張）：相對強度趨勢圖（基期 100 標準化） -->
+  <!-- 附圖 3（第三張）：相對強度趨勢圖（基期前日 100 標準化） -->
   <div class="chart-card">
     <div class="chart-header">
-      <div id="ratioTitle" class="chart-title">附圖 3：相對強度趨勢圖（基期 100 標準化）</div>
+      <div id="ratioTitle" class="chart-title">附圖 3：相對強度趨勢圖（基期前日 = 100 標準化）</div>
       <div class="legend-group">
         <span style="color:#00bcd4;">● 基金 ÷ 00935</span>
+        <span style="color:#d500f9;">● 基金 ÷ 00865B</span>
+        <span style="color:#ea80fc;">● 00935 ÷ 00865B</span>
         <span style="color:#e91e63;">● 基金 ÷ 台積電</span>
         <span style="color:#2962ff;">● 基金 ÷ 大盤</span>
-        <span style="color:#d500f9;">● 00935 ÷ 00865B</span>
         <span id="ratioBaseBadge" style="color:#ffd54f; font-weight:bold;">[基期前日：--]</span>
       </div>
     </div>
     <div id="ratio-chart" class="chart-box"></div>
   </div>
 
-  <!-- 控制儀表板列：已移至最下方主圖的正上方 -->
+  <!-- 控制儀表板列：位在最下方主圖的正上方 -->
   <div class="header-bar">
     <div id="topFundBar" style="display:inline-flex; flex-wrap:wrap; gap:8px;"></div>
     <div style="width:1px; height:20px; background:#485c7b; margin:0 2px;"></div>
@@ -159,20 +159,29 @@
     <span id="updateTime" class="note" style="margin-left:auto;">載入中...</span>
   </div>
 
-  <!-- 主圖（最下方）：三檔基金每日淨值走勢 -->
+  <!-- 主圖（最下方）：與附圖 3 同步基期前日 100 標準化走勢 -->
   <div class="chart-card">
     <div class="chart-header">
-      <div id="klineTitle" class="chart-title">主圖：三檔基金每日淨值走勢</div>
+      <div id="klineTitle" class="chart-title">主圖：基金與基準走勢比較（同步基期前日 = 100）</div>
       <div class="legend-group">
-        <span style="color:#00e676;">━ 波段下跌 ≥ 5%</span>
-        <span style="color:#ffffff;">━ 連漲後單日急跌 ≥ 5%</span>
+        <span style="color:#ffd54f;">● 野村運籌 / 優質</span>
+        <span style="color:#ff4081;">● 施羅德樂活</span>
+        <span id="mainEtfLegend" style="display:inline-flex; gap:8px;">
+          <span style="color:#00bcd4;">● 00935</span>
+          <span style="color:#d500f9;">● 00865B</span>
+        </span>
+        <span id="mainIndexLegend" style="display:none; gap:8px;">
+          <span style="color:#e91e63;">● 台積電</span>
+          <span style="color:#2962ff;">● 大盤</span>
+        </span>
+        <button type="button" id="btnToggleMainEtf" class="toggle-extra-btn active">(etf)</button>
+        <button type="button" id="btnToggleMainIndex" class="toggle-extra-btn">(台積/大盤)</button>
+        <span style="color:#00e676;">━ 波段跌≥5%</span>
+        <span style="color:#ffffff;">━ 急跌≥5%</span>
       </div>
     </div>
-    <div id="kline-chart" class="chart-box-main">
-      <div id="leftFundLegendOverlay" style="position:absolute; top:8px; left:68px; z-index:20; display:flex; flex-direction:column; gap:4px; pointer-events:none;"></div>
-    </div>
+    <div id="kline-chart" class="chart-box-main"></div>
   </div>
-
 <script>
 let rawData = null;
 let activeFund = '野村優質(累積)';
@@ -182,17 +191,21 @@ let z20SeriesMap = {};
 let z60SeriesMap = {};
 let ratioSeriesMap = {};
 let topFundSeriesMap = {};
+let mainBenchSeriesMap = {};
 let patternSeriesList = [];
+let currentHighlightZones = [];
 
 let showZShortExtra = false;
 let showZLongExtra = false;
+let showMainEtf = true;
+let showMainIndex = false;
 let isWheelZoomEnabled = false;
 
 const WINDOW_CONFIGS = {
-  '60D':  { label: '60日',  bars: 60,  step: 30,  zShort: 10, zLong: 20 },
-  '120D': { label: '120日', bars: 120, step: 60,  zShort: 15, zLong: 40 },
-  '1Y':   { label: '1年',   bars: 250, step: 125, zShort: 20, zLong: 60 },
-  '2Y':   { label: '2年',   bars: 500, step: 250, zShort: 40, zLong: 120 }
+  '60D':  { label: '60日',  bars: 60,  step: 15,  zShort: 10, zLong: 20 },
+  '120D': { label: '120日', bars: 120, step: 30,  zShort: 15, zLong: 40 },
+  '1Y':   { label: '1年',   bars: 250, step: 63,  zShort: 20, zLong: 60 },
+  '2Y':   { label: '2年',   bars: 500, step: 125, zShort: 40, zLong: 120 }
 };
 
 let currentPresetKey = '120D';
@@ -209,53 +222,24 @@ let allHistoricalRatioMaps = {
 };
 
 const TOP_FUND_CONFIG = {
-  '野村台灣運籌': { color: '#ff9800', priceScaleId: 'right', label: '野村台灣運籌 (右軸)' },
-  '野村優質(累積)': { color: '#ffd54f', priceScaleId: 'right', label: '野村優質(累積) (右軸)' },
-  '施羅德台灣樂活A': { color: '#ec407a', priceScaleId: 'left', label: '施羅德台灣樂活A (左軸)' }
+  '野村台灣運籌': { color: '#ffd54f', label: '野村台灣運籌' },
+  '野村優質(累積)': { color: '#ffd54f', label: '野村優質(累積)' },
+  '施羅德台灣樂活A': { color: '#ff4081', label: '施羅德台灣樂活A' }
 };
 
-// 00865B 相關線條全面改為亮紫色 (#d500f9 / #ea80fc)
 const LINE_COLORS = {
   f_00935: '#00bcd4',
   f_00865B: '#d500f9',
   e_00865B: '#ea80fc',
-  ratio_e_00865B: '#d500f9',
   f_2330: '#e91e63',
   f_twii: '#2962ff'
 };
-
 function showError(msg) {
   const banner = document.getElementById('statusBanner');
   if (banner) {
     banner.style.display = 'block';
     banner.innerHTML = msg;
   }
-}
-
-function updateLeftFundLegendOverlay(latestValuesMap) {
-  const overlay = document.getElementById('leftFundLegendOverlay');
-  if (!overlay) return;
-
-  let html = '';
-  for (const [fName, cfg] of Object.entries(TOP_FUND_CONFIG)) {
-    const val = latestValuesMap[fName];
-    const valText = (typeof val === 'number' && Number.isFinite(val)) ? val.toFixed(2) : '--';
-    const isCur = fName === activeFund;
-    html += `
-      <div style="
-        background: ${cfg.color}; color: #131722;
-        font-weight: bold; font-size: 12px;
-        padding: 2px 8px; border-radius: 3px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.45);
-        opacity: ${isCur ? '1' : '0.88'};
-        border: ${isCur ? '1.5px solid #ffffff' : '1px solid transparent'};
-        white-space: nowrap;
-      ">
-        ${fName}：${valText}
-      </div>
-    `;
-  }
-  overlay.innerHTML = html;
 }
 
 function getAllAvailableFundDates() {
@@ -362,7 +346,7 @@ function buildCombinedControlBar() {
   const navButtons = [
     {
       id: 'btnPrevWindow',
-      text: '◀ 上週期',
+      text: '◀ 上 1/4 週期',
       onClick: () => {
         const allDates = getAllAvailableFundDates();
         const cfg = WINDOW_CONFIGS[currentPresetKey];
@@ -374,7 +358,7 @@ function buildCombinedControlBar() {
     },
     {
       id: 'btnNextWindow',
-      text: '下週期 ▶',
+      text: '下 1/4 週期 ▶',
       onClick: () => {
         const cfg = WINDOW_CONFIGS[currentPresetKey];
         windowEndOffsetFromLatest = Math.max(0, windowEndOffsetFromLatest - cfg.step);
@@ -442,6 +426,30 @@ function buildCombinedControlBar() {
     };
   }
 
+  const btnMainEtf = document.getElementById('btnToggleMainEtf');
+  if (btnMainEtf) {
+    btnMainEtf.onclick = () => {
+      showMainEtf = !showMainEtf;
+      btnMainEtf.classList.toggle('active', showMainEtf);
+      const leg = document.getElementById('mainEtfLegend');
+      if (leg) leg.style.display = showMainEtf ? 'inline-flex' : 'none';
+      mainBenchSeriesMap['00935'].applyOptions({ visible: showMainEtf });
+      mainBenchSeriesMap['00865B'].applyOptions({ visible: showMainEtf });
+    };
+  }
+
+  const btnMainIndex = document.getElementById('btnToggleMainIndex');
+  if (btnMainIndex) {
+    btnMainIndex.onclick = () => {
+      showMainIndex = !showMainIndex;
+      btnMainIndex.classList.toggle('active', showMainIndex);
+      const leg = document.getElementById('mainIndexLegend');
+      if (leg) leg.style.display = showMainIndex ? 'inline-flex' : 'none';
+      mainBenchSeriesMap['2330'].applyOptions({ visible: showMainIndex });
+      mainBenchSeriesMap['twii'].applyOptions({ visible: showMainIndex });
+    };
+  }
+
   updatePresetBtnStyle();
 }
 
@@ -465,7 +473,7 @@ function selectActiveFund(fundName) {
   renderAll();
 }
 function recalculateRatioChartForVisibleRange(logicalRange) {
-  if (!currentAlignedDates || currentAlignedDates.length === 0) return;
+  if (!currentAlignedDates || currentAlignedDates.length === 0 || !rawData) return;
 
   let startIdx = 0;
   if (logicalRange && typeof logicalRange.from === 'number') {
@@ -478,6 +486,7 @@ function recalculateRatioChartForVisibleRange(logicalRange) {
   const baseDate = posInHist > 0 ? allHistDates.at(posInHist - 1) : firstVisibleDate;
 
   const base1 = allHistoricalRatioMaps.fund_00935[baseDate];
+  const base_f865 = allHistoricalRatioMaps.fund_00865B[baseDate];
   const base2 = allHistoricalRatioMaps.fund_2330[baseDate];
   const base3 = allHistoricalRatioMaps.fund_twii[baseDate];
   const base4 = allHistoricalRatioMaps.etf_00865B[baseDate];
@@ -489,25 +498,34 @@ function recalculateRatioChartForVisibleRange(logicalRange) {
   }
   if (badgeEl) badgeEl.innerText = `[基期前日：${baseDate} = 100]`;
 
-  const s1 = [], s2 = [], s3 = [], s4 = [];
+  const klineTitleEl = document.getElementById('klineTitle');
+  if (klineTitleEl) {
+    klineTitleEl.innerText = `主圖：基金與基準走勢比較（同步基期前日 ${baseDate} = 100｜焦點：${activeFund}）`;
+  }
+
+  const s1 = [], s_f865 = [], s2 = [], s3 = [], s4 = [];
   for (const d of currentAlignedDates) {
     const r1 = allHistoricalRatioMaps.fund_00935[d];
+    const r_f865 = allHistoricalRatioMaps.fund_00865B[d];
     const r2 = allHistoricalRatioMaps.fund_2330[d];
     const r3 = allHistoricalRatioMaps.fund_twii[d];
     const r4 = allHistoricalRatioMaps.etf_00865B[d];
 
     const v1 = (r1 !== undefined && base1 > 0) ? (r1 / base1) * 100 : undefined;
+    const v_f865 = (r_f865 !== undefined && base_f865 > 0) ? (r_f865 / base_f865) * 100 : undefined;
     const v2 = (r2 !== undefined && base2 > 0) ? (r2 / base2) * 100 : undefined;
     const v3 = (r3 !== undefined && base3 > 0) ? (r3 / base3) * 100 : undefined;
     const v4 = (r4 !== undefined && base4 > 0) ? (r4 / base4) * 100 : undefined;
 
     s1.push(v1 !== undefined ? { time: d, value: v1 } : { time: d });
+    s_f865.push(v_f865 !== undefined ? { time: d, value: v_f865 } : { time: d });
     s2.push(v2 !== undefined ? { time: d, value: v2 } : { time: d });
     s3.push(v3 !== undefined ? { time: d, value: v3 } : { time: d });
     s4.push(v4 !== undefined ? { time: d, value: v4 } : { time: d });
 
     if (currentMetricsMap[d]) {
       currentMetricsMap[d].rel_f_00935 = v1;
+      currentMetricsMap[d].rel_f_00865B = v_f865;
       currentMetricsMap[d].rel_f_2330 = v2;
       currentMetricsMap[d].rel_f_twii = v3;
       currentMetricsMap[d].rel_e_00865B = v4;
@@ -515,11 +533,65 @@ function recalculateRatioChartForVisibleRange(logicalRange) {
   }
 
   ratioSeriesMap['f_00935'].setData(s1);
+  ratioSeriesMap['f_00865B'].setData(s_f865);
   ratioSeriesMap['f_2330'].setData(s2);
   ratioSeriesMap['f_twii'].setData(s3);
   ratioSeriesMap['e_00865B'].setData(s4);
-}
 
+  const getSyncBaseVal = (mapObj) => {
+    if (typeof mapObj[baseDate] === 'number' && mapObj[baseDate] > 0) {
+      return mapObj[baseDate];
+    }
+    for (let i = startIdx; i < currentAlignedDates.length; i++) {
+      const v = mapObj[currentAlignedDates.at(i)];
+      if (typeof v === 'number' && v > 0) return v;
+    }
+    return undefined;
+  };
+
+  for (const fName of Object.keys(TOP_FUND_CONFIG)) {
+    const fMap = rawData.funds[fName] || {};
+    const bVal = getSyncBaseVal(fMap);
+    const fSeriesData = currentAlignedDates.map(d => {
+      const v = fMap[d];
+      return (typeof v === 'number' && bVal > 0)
+        ? { time: d, value: (v / bVal) * 100 }
+        : { time: d };
+    });
+    topFundSeriesMap[fName].setData(fSeriesData);
+  }
+
+  const benchMaps = {
+    '00935': rawData.benchmarks['00935'] || {},
+    '00865B': rawData.benchmarks['00865B'] || {},
+    '2330': rawData.benchmarks['2330'] || {},
+    'twii': rawData.benchmarks['twii'] || {}
+  };
+  for (const [bKey, bMap] of Object.entries(benchMaps)) {
+    const bVal = getSyncBaseVal(bMap);
+    const bSeriesData = currentAlignedDates.map(d => {
+      const v = bMap[d];
+      return (typeof v === 'number' && bVal > 0)
+        ? { time: d, value: (v / bVal) * 100 }
+        : { time: d };
+    });
+    mainBenchSeriesMap[bKey].setData(bSeriesData);
+  }
+
+  const activeNavMap = rawData.funds[activeFund] || {};
+  const activeSyncBase = getSyncBaseVal(activeNavMap);
+  const rawNavArr = currentAlignedDates.map(d => {
+    const navVal = activeNavMap[d];
+    if (currentMetricsMap[d]) {
+      currentMetricsMap[d].normNav = (typeof navVal === 'number' && activeSyncBase > 0)
+        ? (navVal / activeSyncBase) * 100
+        : undefined;
+    }
+    return navVal;
+  });
+
+  detectAndDrawPatternLines(currentAlignedDates, rawNavArr, activeSyncBase, currentMetricsMap);
+}
 function addZScoreReferenceLines(seriesObj) {
   seriesObj.createPriceLine({
     price: 2.0,
@@ -601,9 +673,10 @@ function initCharts() {
     localization: { priceFormatter: p => p.toFixed(1) }
   });
   ratioSeriesMap['f_00935'] = ratioChart.addLineSeries({ color: LINE_COLORS.f_00935, lineWidth: 2 });
+  ratioSeriesMap['f_00865B'] = ratioChart.addLineSeries({ color: LINE_COLORS.f_00865B, lineWidth: 2 });
+  ratioSeriesMap['e_00865B'] = ratioChart.addLineSeries({ color: LINE_COLORS.e_00865B, lineWidth: 2 });
   ratioSeriesMap['f_2330'] = ratioChart.addLineSeries({ color: LINE_COLORS.f_2330, lineWidth: 2 });
   ratioSeriesMap['f_twii'] = ratioChart.addLineSeries({ color: LINE_COLORS.f_twii, lineWidth: 2 });
-  ratioSeriesMap['e_00865B'] = ratioChart.addLineSeries({ color: LINE_COLORS.ratio_e_00865B, lineWidth: 2 });
   ratioSeriesMap['f_00935'].createPriceLine({
     price: 100,
     color: '#ffd54f',
@@ -615,17 +688,52 @@ function initCharts() {
 
   klineChart = LightweightCharts.createChart(document.getElementById('kline-chart'), {
     ...commonOptions,
+    localization: { priceFormatter: p => p.toFixed(1) },
     rightPriceScale: { visible: true, borderColor: '#485c7b' },
-    leftPriceScale: { visible: true, borderColor: '#485c7b' }
+    leftPriceScale: { visible: false }
   });
+
   for (const [fName, cfg] of Object.entries(TOP_FUND_CONFIG)) {
     topFundSeriesMap[fName] = klineChart.addLineSeries({
       color: cfg.color,
-      priceScaleId: cfg.priceScaleId,
       lineWidth: fName === activeFund ? 3 : 1.5,
       title: ''
     });
   }
+
+  topFundSeriesMap['野村優質(累積)'].createPriceLine({
+    price: 100,
+    color: '#ffd54f',
+    lineWidth: 2,
+    lineStyle: LightweightCharts.LineStyle.Solid,
+    axisLabelVisible: true,
+    title: '100'
+  });
+
+  mainBenchSeriesMap['00935'] = klineChart.addLineSeries({
+    color: LINE_COLORS.f_00935,
+    lineWidth: 2,
+    visible: showMainEtf,
+    title: ''
+  });
+  mainBenchSeriesMap['00865B'] = klineChart.addLineSeries({
+    color: LINE_COLORS.f_00865B,
+    lineWidth: 2,
+    visible: showMainEtf,
+    title: ''
+  });
+  mainBenchSeriesMap['2330'] = klineChart.addLineSeries({
+    color: LINE_COLORS.f_2330,
+    lineWidth: 2,
+    visible: showMainIndex,
+    title: ''
+  });
+  mainBenchSeriesMap['twii'] = klineChart.addLineSeries({
+    color: LINE_COLORS.f_twii,
+    lineWidth: 2,
+    visible: showMainIndex,
+    title: ''
+  });
 
   klineChart.subscribeClick(param => {
     if (!param.point || !param.seriesData) return;
@@ -648,6 +756,7 @@ function initCharts() {
       selectActiveFund(closestFund);
     }
   });
+
   const charts = [z20Chart, z60Chart, ratioChart, klineChart];
   let isSyncingRange = false;
 
@@ -668,10 +777,10 @@ function initCharts() {
       });
 
       recalculateRatioChartForVisibleRange(clampedRange);
+      if (window.redrawTopHighlightZones) window.redrawTopHighlightZones();
       isSyncingRange = false;
     });
   });
-
   const tooltip = document.createElement('div');
   tooltip.style.cssText = `
     position: fixed; display: none; pointer-events: none; z-index: 9999;
@@ -728,7 +837,7 @@ function initCharts() {
       if (sourceIdx !== 0) safeSyncCrosshair(z20Chart, m.zs_f_00935, dateStr, z20SeriesMap['f_00935']);
       if (sourceIdx !== 1) safeSyncCrosshair(z60Chart, m.zl_f_00935, dateStr, z60SeriesMap['f_00935']);
       if (sourceIdx !== 2) safeSyncCrosshair(ratioChart, m.rel_f_00935, dateStr, ratioSeriesMap['f_00935']);
-      if (sourceIdx !== 3) safeSyncCrosshair(klineChart, m.nav, dateStr, topFundSeriesMap[activeFund]);
+      if (sourceIdx !== 3) safeSyncCrosshair(klineChart, m.normNav, dateStr, topFundSeriesMap[activeFund]);
 
       const comp = m.comp || {};
 
@@ -782,9 +891,9 @@ function initCharts() {
           <thead>
             <tr style="border-bottom:1px solid #363a45;">
               <th style="padding:3px 6px 3px 2px; text-align:left; color:#9598a1; font-weight:normal;">週期</th>
-              <th style="padding:3px 6px; text-align:right; color:#ff9800;">運籌</th>
+              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">運籌</th>
               <th style="padding:3px 6px; text-align:right; color:#ffd54f;">優質</th>
-              <th style="padding:3px 6px; text-align:right; color:#ec407a;">樂活</th>
+              <th style="padding:3px 6px; text-align:right; color:#ff4081;">樂活</th>
               <th style="padding:3px 6px; text-align:right; color:#00bcd4;">00935</th>
               <th style="padding:3px 6px; text-align:right; color:#d500f9;">00865B</th>
             </tr>
@@ -820,6 +929,59 @@ function initCharts() {
       tooltip.style.top = topPos + 'px';
     });
   });
+  const topHighlightCharts = [
+    { chart: z20Chart, containerId: 'z20-chart' },
+    { chart: z60Chart, containerId: 'z60-chart' },
+    { chart: ratioChart, containerId: 'ratio-chart' }
+  ];
+
+  const highlightCanvases = topHighlightCharts.map(({ chart, containerId }) => {
+    const container = document.getElementById(containerId);
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:absolute; top:0; left:0; pointer-events:none; z-index:2;';
+    container.appendChild(canvas);
+    return { chart, container, canvas };
+  });
+
+  window.redrawTopHighlightZones = function () {
+    highlightCanvases.forEach(({ chart, container, canvas }) => {
+      if (!chart || !container) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      if (!currentHighlightZones || currentHighlightZones.length === 0) return;
+
+      const ts = chart.timeScale();
+      const plotH = Math.max(0, h - 26);
+      const barSpacing = ts.options().barSpacing || 6;
+      const halfBar = Math.max(2, barSpacing / 2);
+
+      currentHighlightZones.forEach(zone => {
+        const x1 = ts.timeToCoordinate(zone.startDate);
+        const x2 = ts.timeToCoordinate(zone.endDate);
+        if (x1 === null && x2 === null) return;
+
+        const leftX = (x1 !== null ? x1 : 0) - halfBar;
+        const rightX = (x2 !== null ? x2 : w) + halfBar;
+        const rectW = Math.max(2, rightX - leftX);
+
+        ctx.fillStyle = zone.type === 'white'
+          ? 'rgba(255, 255, 255, 0.16)'
+          : 'rgba(0, 230, 118, 0.14)';
+        ctx.fillRect(leftX, 0, rectW, plotH);
+      });
+    });
+  };
 
   window.addEventListener('resize', () => {
     [z20Chart, z60Chart, ratioChart, klineChart].forEach(c => {
@@ -827,238 +989,220 @@ function initCharts() {
         c.applyOptions({ width: c.chartElement().parentElement.clientWidth });
       }
     });
+    if (window.redrawTopHighlightZones) window.redrawTopHighlightZones();
   });
 }
-function detectAndDrawPatterns(entries, targetPriceScaleId) {
-  for (const s of patternSeriesList) {
+function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap) {
+  patternSeriesList.forEach(s => {
     try { klineChart.removeSeries(s); } catch (e) {}
-  }
+  });
   patternSeriesList = [];
+  currentHighlightZones = [];
 
-  if (entries.length < 3) return {};
+  const n = alignedDates.length;
+  if (n < 3 || !baseNormVal || baseNormVal <= 0) {
+    if (window.redrawTopHighlightZones) window.redrawTopHighlightZones();
+    return;
+  }
 
-  const whiteSegments = [];
-  const greenSegments = [];
-  const tagMap = {};
+  const greenFlags = new Array(n).fill(false);
+  const whiteFlags = new Array(n).fill(false);
 
-  for (let i = 1; i < entries.length; i++) {
-    const prevNav = entries.at(i - 1).at(1);
-    const currNav = entries.at(i).at(1);
-    const dailyRet = ((currNav - prevNav) / prevNav) * 100;
+  let peakIdx = 0;
+  let peakVal = navArr.at(0);
 
-    if (dailyRet <= -5.0) {
-      let startIdx = i - 1;
-      let downInterrupts = 0;
-      const peakNav = prevNav;
+  for (let i = 1; i < n; i++) {
+    const v = navArr.at(i);
+    if (typeof v !== 'number') continue;
 
-      for (let j = i - 1; j >= 1; j--) {
-        const dPrev = entries.at(j - 1).at(1);
-        const dCurr = entries.at(j).at(1);
-        if (dCurr >= dPrev) {
-          startIdx = j - 1;
-        } else {
-          downInterrupts++;
-          if (downInterrupts > 4 || dPrev < peakNav * 0.90) break;
-          startIdx = j - 1;
-        }
-      }
-
-      const startNav = entries.at(startIdx).at(1);
-      const runUpPct = ((peakNav - startNav) / startNav) * 100;
-
-      if (startIdx < i - 1 && runUpPct >= 2.0) {
-        const seg = entries.slice(startIdx, i + 1).map(([d, v]) => ({ time: d, value: v }));
-        whiteSegments.push(seg);
-        const crashDate = entries.at(i).at(0);
-        tagMap[crashDate] = `<span style="color:#ffffff;">⬜ <b>白粗線警示</b></span>：波段連漲 +${runUpPct.toFixed(1)}% 後急跌 <b>${dailyRet.toFixed(2)}%</b>`;
+    if (typeof peakVal !== 'number' || v >= peakVal) {
+      peakVal = v;
+      peakIdx = i;
+    } else {
+      const dd = (v - peakVal) / peakVal;
+      if (dd <= -0.05) {
+        for (let k = peakIdx; k <= i; k++) greenFlags[k] = true;
       }
     }
   }
 
-  let idx = 0;
-  while (idx < entries.length - 1) {
-    if (entries.at(idx + 1).at(1) < entries.at(idx).at(1)) {
-      let startIdx = idx;
-      let endIdx = idx + 1;
-      let upInterrupts = 0;
-      const peakNav = entries.at(startIdx).at(1);
-      let troughNav = entries.at(endIdx).at(1);
-
-      for (let j = idx + 1; j < entries.length - 1; j++) {
-        const nextNav = entries.at(j + 1).at(1);
-        const currNav = entries.at(j).at(1);
-        if (nextNav < currNav) {
-          endIdx = j + 1;
-          if (nextNav < troughNav) troughNav = nextNav;
-        } else {
-          upInterrupts++;
-          if (upInterrupts > 4 || nextNav >= peakNav) break;
-          endIdx = j + 1;
-        }
-      }
-
-      while (endIdx > startIdx && entries.at(endIdx).at(1) > troughNav) {
-        endIdx--;
-      }
-
-      const totalDropPct = ((troughNav - peakNav) / peakNav) * 100;
-      if (endIdx > startIdx && totalDropPct <= -5.0) {
-        const seg = entries.slice(startIdx, endIdx + 1).map(([d, v]) => ({ time: d, value: v }));
-        greenSegments.push(seg);
-        for (let k = startIdx; k <= endIdx; k++) {
-          const dStr = entries.at(k).at(0);
-          if (!tagMap[dStr]) {
-            tagMap[dStr] = `<span style="color:#00e676;">🟩 <b>亮綠粗線區間</b></span>：波段累計下跌 <b>${totalDropPct.toFixed(2)}%</b>`;
-          }
-        }
-        idx = endIdx + 1;
-        continue;
+  for (let i = 2; i < n; i++) {
+    const vPrev2 = navArr.at(i - 2);
+    const vPrev1 = navArr.at(i - 1);
+    const vCurr = navArr.at(i);
+    if (typeof vPrev2 === 'number' && typeof vPrev1 === 'number' && typeof vCurr === 'number') {
+      const wasRising = (vPrev1 > vPrev2);
+      const dayDrop = (vCurr - vPrev1) / vPrev1;
+      if (wasRising && dayDrop <= -0.05) {
+        whiteFlags[i - 1] = true;
+        whiteFlags[i] = true;
       }
     }
-    idx++;
   }
 
-  for (const seg of greenSegments) {
-    const s = klineChart.addLineSeries({
-      color: '#00e676',
-      priceScaleId: targetPriceScaleId,
-      lineWidth: 4,
-      crosshairMarkerVisible: false,
-      lastValueVisible: false,
-      priceLineVisible: false
+  let curType = null;
+  let zoneStart = null;
+  for (let i = 0; i < n; i++) {
+    const d = alignedDates.at(i);
+    const dayType = whiteFlags.at(i) ? 'white' : (greenFlags.at(i) ? 'green' : null);
+
+    if (dayType !== curType) {
+      if (curType !== null && zoneStart !== null) {
+        currentHighlightZones.push({
+          type: curType,
+          startDate: zoneStart,
+          endDate: alignedDates.at(i - 1)
+        });
+      }
+      curType = dayType;
+      zoneStart = dayType !== null ? d : null;
+    }
+  }
+  if (curType !== null && zoneStart !== null) {
+    currentHighlightZones.push({
+      type: curType,
+      startDate: zoneStart,
+      endDate: alignedDates.at(n - 1)
     });
-    s.setData(seg);
-    patternSeriesList.push(s);
   }
 
-  for (const seg of whiteSegments) {
-    const s = klineChart.addLineSeries({
-      color: '#ffffff',
-      priceScaleId: targetPriceScaleId,
-      lineWidth: 4,
-      crosshairMarkerVisible: false,
-      lastValueVisible: false,
-      priceLineVisible: false
-    });
-    s.setData(seg);
-    patternSeriesList.push(s);
+  for (let i = 0; i < n; i++) {
+    const d = alignedDates.at(i);
+    if (!metricsMap[d]) continue;
+    const tags = [];
+    if (greenFlags.at(i)) tags.push('<span style="color:#00e676; font-weight:bold;">● 波段回檔 ≥ 5%</span>');
+    if (whiteFlags.at(i)) tags.push('<span style="color:#ffffff; font-weight:bold;">● 連漲後單日急跌 ≥ 5%</span>');
+    metricsMap[d].patternTag = tags.join(' ｜ ');
   }
 
-  return tagMap;
-}
-
-function toAlignedNavSeries(targetDict, alignedDates) {
-  return alignedDates.map(d => {
-    const val = targetDict[d];
-    return val !== undefined ? { time: d, value: val } : { time: d };
-  });
-}
-
-function buildForwardFilledBenchDict(rawBenchDict, targetDates) {
-  const filled = { ...rawBenchDict };
-  const sortedAllKeys = Object.keys(filled).sort((a, b) => a.localeCompare(b));
-  let lastKnownVal = sortedAllKeys.length > 0 ? filled[sortedAllKeys.at(0)] : undefined;
-
-  for (const d of targetDates) {
-    if (typeof filled[d] === 'number' && filled[d] > 0) {
-      lastKnownVal = filled[d];
-    } else if (lastKnownVal !== undefined) {
-      filled[d] = lastKnownVal;
-    }
-  }
-  return filled;
-}
-
-function buildMultiAssetReturnLookup(dictObj) {
-  const sortedEntries = Object.entries(dictObj || {}).sort((a, b) => a.at(0).localeCompare(b.at(0)));
-  const lookup = {};
-  const offsets = [
-    { key: 'd1', n: 1 },
-    { key: 'd5', n: 5 },
-    { key: 'd30', n: 30 },
-    { key: 'd60', n: 60 },
-    { key: 'd90', n: 90 },
-    { key: 'd120', n: 120 }
-  ];
-
-  sortedEntries.forEach(([dateStr, currVal], idx) => {
-    const item = { price: currVal };
-    offsets.forEach(({ key, n }) => {
-      if (idx - n >= 0) {
-        const prevVal = sortedEntries.at(idx - n).at(1);
-        item[key] = prevVal > 0 ? ((currVal - prevVal) / prevVal) * 100 : null;
+  const addSegments = (flags, color) => {
+    let seg = [];
+    for (let i = 0; i < n; i++) {
+      const rawV = navArr.at(i);
+      if (flags.at(i) && typeof rawV === 'number') {
+        seg.push({ time: alignedDates.at(i), value: (rawV / baseNormVal) * 100 });
       } else {
-        item[key] = null;
+        if (seg.length >= 2) {
+          const s = klineChart.addLineSeries({
+            color,
+            lineWidth: 5,
+            crosshairMarkerVisible: false,
+            lastValueVisible: false,
+            priceLineVisible: false
+          });
+          s.setData(seg);
+          patternSeriesList.push(s);
+        }
+        seg = [];
       }
-    });
-    lookup[dateStr] = item;
-  });
-  return lookup;
+    }
+    if (seg.length >= 2) {
+      const s = klineChart.addLineSeries({
+        color,
+        lineWidth: 5,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false
+      });
+      s.setData(seg);
+      patternSeriesList.push(s);
+    }
+  };
+
+  addSegments(greenFlags, '#00e676');
+  addSegments(whiteFlags, '#ffffff');
+
+  if (window.redrawTopHighlightZones) {
+    requestAnimationFrame(() => window.redrawTopHighlightZones());
+  }
 }
 
-function buildRollingZScoreFromRatioMap(ratioMap, windowSize) {
-  const dates = Object.keys(ratioMap).sort((a, b) => a.localeCompare(b));
-  const vals = dates.map(d => ratioMap[d]);
-  const zLookup = {};
-
-  for (let i = 0; i < dates.length; i++) {
-    if (i + 1 < windowSize) continue;
-    const slice = vals.slice(i + 1 - windowSize, i + 1);
-    const mean = slice.reduce((acc, v) => acc + v, 0) / windowSize;
-    const variance = slice.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / windowSize;
+function calcRollingZScore(ratioMap, allDates, windowSize) {
+  const result = {};
+  for (let i = 0; i < allDates.length; i++) {
+    const d = allDates.at(i);
+    const currVal = ratioMap[d];
+    if (currVal === undefined || i < windowSize - 1) {
+      result[d] = undefined;
+      continue;
+    }
+    const slice = [];
+    for (let j = i - windowSize + 1; j <= i; j++) {
+      const v = ratioMap[allDates.at(j)];
+      if (v !== undefined) slice.push(v);
+    }
+    if (slice.length < Math.max(5, Math.floor(windowSize * 0.7))) {
+      result[d] = undefined;
+      continue;
+    }
+    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+    const variance = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / slice.length;
     const std = Math.sqrt(variance);
-    zLookup[dates[i]] = std > 1e-12 ? (vals[i] - mean) / std : 0;
+    result[d] = std > 1e-12 ? (currVal - mean) / std : 0;
   }
-  return zLookup;
+  return result;
 }
 function renderAll() {
-  if (!rawData) return;
+  if (!rawData || !rawData.funds) return;
 
-  const wCfg = WINDOW_CONFIGS[currentPresetKey];
-  const allAvailableDates = getAllAvailableFundDates();
-  if (allAvailableDates.length === 0) return;
+  const activeNavMap = rawData.funds[activeFund] || {};
+  const etf00935Map = rawData.benchmarks['00935'] || {};
+  const etf00865BMap = rawData.benchmarks['00865B'] || {};
+  const tsmcMap = rawData.benchmarks['2330'] || {};
+  const twiiMap = rawData.benchmarks['twii'] || {};
 
-  const endIdx = Math.max(0, allAvailableDates.length - 1 - windowEndOffsetFromLatest);
+  const allFundDates = Object.keys(activeNavMap).sort((a, b) => a.localeCompare(b));
+  if (allFundDates.length === 0) {
+    showError(`⚠️ 找不到「${activeFund}」的淨值資料。`);
+    return;
+  }
+
+  const wCfg = WINDOW_CONFIGS[currentPresetKey] || WINDOW_CONFIGS['120D'];
+  const totalLen = allFundDates.length;
+  const endIdx = Math.max(0, totalLen - 1 - windowEndOffsetFromLatest);
   const startIdx = Math.max(0, endIdx - wCfg.bars + 1);
-  const alignedDates = allAvailableDates.slice(startIdx, endIdx + 1);
+  const alignedDates = allFundDates.slice(startIdx, endIdx + 1);
+
   currentAlignedDates = alignedDates;
 
-  const start = alignedDates.at(0);
-  const end = alignedDates.at(-1);
-
   const rangeBadge = document.getElementById('windowRangeBadge');
-  if (rangeBadge) {
-    rangeBadge.innerText = `[視窗：${start} ～ ${end}（${alignedDates.length}日）｜Z-Score：${wCfg.zShort}D / ${wCfg.zLong}D]`;
+  if (rangeBadge && alignedDates.length > 0) {
+    rangeBadge.innerText = `檢視區間：${alignedDates.at(0)} ～ ${alignedDates.at(-1)}（共 ${alignedDates.length} 交易日）`;
   }
 
-  document.getElementById('zShortTitle').innerText = `附圖 1：${activeFund} — ${wCfg.zShort} 日短週期 Z-Score（敏感觸發雷達）`;
-  document.getElementById('zLongTitle').innerText = `附圖 2：${activeFund} — ${wCfg.zLong} 日長週期 Z-Score（趨勢定調主軸）`;
-  document.getElementById('ratioTitle').innerText = `附圖 3：${activeFund} — 相對強度趨勢圖（基期 100 標準化）`;
-  document.getElementById('klineTitle').innerText = `主圖：三檔基金每日淨值走勢（目前焦點：${activeFund}）`;
+  const zShortTitleEl = document.getElementById('zShortTitle');
+  const zLongTitleEl = document.getElementById('zLongTitle');
+  if (zShortTitleEl) zShortTitleEl.innerText = `附圖 1：${wCfg.zShort} 日短週期 Z-Score（敏感觸發雷達）`;
+  if (zLongTitleEl) zLongTitleEl.innerText = `附圖 2：${wCfg.zLong} 日長週期 Z-Score（趨勢定調主軸）`;
 
-  const latestFundValues = {};
-  for (const fName of Object.keys(TOP_FUND_CONFIG)) {
-    const fDict = rawData.funds[fName] || {};
-    topFundSeriesMap[fName].setData(toAlignedNavSeries(fDict, alignedDates));
-    const validDatesForFund = alignedDates.filter(d => fDict[d] !== undefined);
-    if (validDatesForFund.length > 0) {
-      latestFundValues[fName] = fDict[validDatesForFund.at(-1)];
-    }
+  const compSeries = {
+    '運籌': rawData.funds['野村台灣運籌'] || {},
+    '優質': rawData.funds['野村優質(累積)'] || {},
+    '樂活': rawData.funds['施羅德台灣樂活A'] || {},
+    '00935': etf00935Map,
+    '00865B': etf00865BMap
+  };
+
+  const compSortedDates = {};
+  const compDateIndex = {};
+  for (const [k, mapObj] of Object.entries(compSeries)) {
+    const arr = Object.keys(mapObj).sort((a, b) => a.localeCompare(b));
+    compSortedDates[k] = arr;
+    const idxMap = {};
+    arr.forEach((d, idx) => { idxMap[d] = idx; });
+    compDateIndex[k] = idxMap;
   }
-  updateLeftFundLegendOverlay(latestFundValues);
 
-  const activeDict = rawData.funds[activeFund] || {};
-  const allSortedActive = Object.entries(activeDict).sort((a, b) => a.at(0).localeCompare(b.at(0)));
-  const filteredActiveEntries = allSortedActive.filter(([d]) => d >= start && d <= end);
-
-  const activeScaleId = TOP_FUND_CONFIG[activeFund].priceScaleId;
-  const patternTags = detectAndDrawPatterns(filteredActiveEntries, activeScaleId) || {};
-
-  const allFundDates = Object.keys(activeDict).sort((a, b) => a.localeCompare(b));
-  const dict00935 = buildForwardFilledBenchDict(rawData.benchmarks['00935'] || {}, allFundDates);
-  const dict00865B = buildForwardFilledBenchDict(rawData.benchmarks['00865B'] || {}, allFundDates);
-  const dict2330 = buildForwardFilledBenchDict(rawData.benchmarks['台積電(2330)'] || {}, allFundDates);
-  const dictTwii = buildForwardFilledBenchDict(rawData.benchmarks['加權指數'] || {}, allFundDates);
+  const getPeriodReturn = (seriesKey, dateStr, lookback) => {
+    const mapObj = compSeries[seriesKey];
+    const arr = compSortedDates[seriesKey];
+    const idx = compDateIndex[seriesKey][dateStr];
+    if (idx === undefined || idx - lookback < 0) return undefined;
+    const currVal = mapObj[dateStr];
+    const prevVal = mapObj[arr.at(idx - lookback)];
+    if (typeof currVal !== 'number' || typeof prevVal !== 'number' || prevVal <= 0) return undefined;
+    return ((currVal - prevVal) / prevVal) * 100;
+  };
 
   allHistoricalRatioMaps = {
     fund_00935: {},
@@ -1069,134 +1213,135 @@ function renderAll() {
   };
 
   for (const d of allFundDates) {
-    const fNav = activeDict[d];
-    if (typeof fNav === 'number' && fNav > 0) {
-      if (dict00935[d] > 0) allHistoricalRatioMaps.fund_00935[d] = fNav / dict00935[d];
-      if (dict00865B[d] > 0) allHistoricalRatioMaps.fund_00865B[d] = fNav / dict00865B[d];
-      if (dict2330[d] > 0) allHistoricalRatioMaps.fund_2330[d] = fNav / dict2330[d];
-      if (dictTwii[d] > 0) allHistoricalRatioMaps.fund_twii[d] = fNav / dictTwii[d];
-    }
-    if (dict00935[d] > 0 && dict00865B[d] > 0) {
-      allHistoricalRatioMaps.etf_00865B[d] = dict00935[d] / dict00865B[d];
-    }
+    const fVal = activeNavMap[d];
+    const e935 = etf00935Map[d];
+    const e865 = etf00865BMap[d];
+    const tsmc = tsmcMap[d];
+    const twii = twiiMap[d];
+
+    if (fVal > 0 && e935 > 0) allHistoricalRatioMaps.fund_00935[d] = fVal / e935;
+    if (fVal > 0 && e865 > 0) allHistoricalRatioMaps.fund_00865B[d] = fVal / e865;
+    if (e935 > 0 && e865 > 0) allHistoricalRatioMaps.etf_00865B[d] = e935 / e865;
+    if (fVal > 0 && tsmc > 0) allHistoricalRatioMaps.fund_2330[d] = fVal / tsmc;
+    if (fVal > 0 && twii > 0) allHistoricalRatioMaps.fund_twii[d] = fVal / twii;
   }
 
-  const zs_f_00935 = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_00935, wCfg.zShort);
-  const zs_f_00865B = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_00865B, wCfg.zShort);
-  const zs_e_00865B = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.etf_00865B, wCfg.zShort);
-  const zs_f_2330 = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_2330, wCfg.zShort);
-  const zs_f_twii = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_twii, wCfg.zShort);
+  const zShort_f_00935  = calcRollingZScore(allHistoricalRatioMaps.fund_00935,  allFundDates, wCfg.zShort);
+  const zShort_f_00865B = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allFundDates, wCfg.zShort);
+  const zShort_e_00865B = calcRollingZScore(allHistoricalRatioMaps.etf_00865B,  allFundDates, wCfg.zShort);
+  const zShort_f_2330   = calcRollingZScore(allHistoricalRatioMaps.fund_2330,   allFundDates, wCfg.zShort);
+  const zShort_f_twii   = calcRollingZScore(allHistoricalRatioMaps.fund_twii,   allFundDates, wCfg.zShort);
 
-  const zl_f_00935 = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_00935, wCfg.zLong);
-  const zl_f_00865B = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_00865B, wCfg.zLong);
-  const zl_e_00865B = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.etf_00865B, wCfg.zLong);
-  const zl_f_2330 = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_2330, wCfg.zLong);
-  const zl_f_twii = buildRollingZScoreFromRatioMap(allHistoricalRatioMaps.fund_twii, wCfg.zLong);
+  const zLong_f_00935   = calcRollingZScore(allHistoricalRatioMaps.fund_00935,  allFundDates, wCfg.zLong);
+  const zLong_f_00865B  = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allFundDates, wCfg.zLong);
+  const zLong_e_00865B  = calcRollingZScore(allHistoricalRatioMaps.etf_00865B,  allFundDates, wCfg.zLong);
+  const zLong_f_2330    = calcRollingZScore(allHistoricalRatioMaps.fund_2330,   allFundDates, wCfg.zLong);
+  const zLong_f_twii    = calcRollingZScore(allHistoricalRatioMaps.fund_twii,   allFundDates, wCfg.zLong);
 
-  const compLookups = {
-    '運籌': buildMultiAssetReturnLookup(rawData.funds['野村台灣運籌']),
-    '優質': buildMultiAssetReturnLookup(rawData.funds['野村優質(累積)']),
-    '樂活': buildMultiAssetReturnLookup(rawData.funds['施羅德台灣樂活A']),
-    '00935': buildMultiAssetReturnLookup(dict00935),
-    '00865B': buildMultiAssetReturnLookup(dict00865B)
-  };
-
+  const z20_1 = [], z20_2 = [], z20_3 = [], z20_4 = [], z20_5 = [];
+  const z60_1 = [], z60_2 = [], z60_3 = [], z60_4 = [], z60_5 = [];
   currentMetricsMap = {};
-  const sZs_1 = [], sZs_2 = [], sZs_3 = [], sZs_4 = [], sZs_5 = [];
-  const sZl_1 = [], sZl_2 = [], sZl_3 = [], sZl_4 = [], sZl_5 = [];
 
-  alignedDates.forEach((d) => {
-    const vs1 = zs_f_00935[d];
-    const vs2 = zs_f_00865B[d];
-    const vs3 = zs_e_00865B[d];
-    const vs4 = zs_f_2330[d];
-    const vs5 = zs_f_twii[d];
+  for (const d of alignedDates) {
+    const zs1 = zShort_f_00935[d];
+    const zs2 = zShort_f_00865B[d];
+    const zs3 = zShort_e_00865B[d];
+    const zs4 = zShort_f_2330[d];
+    const zs5 = zShort_f_twii[d];
 
-    const vl1 = zl_f_00935[d];
-    const vl2 = zl_f_00865B[d];
-    const vl3 = zl_e_00865B[d];
-    const vl4 = zl_f_2330[d];
-    const vl5 = zl_f_twii[d];
+    const zl1 = zLong_f_00935[d];
+    const zl2 = zLong_f_00865B[d];
+    const zl3 = zLong_e_00865B[d];
+    const zl4 = zLong_f_2330[d];
+    const zl5 = zLong_f_twii[d];
 
-    sZs_1.push(vs1 !== undefined ? { time: d, value: vs1 } : { time: d });
-    sZs_2.push(vs2 !== undefined ? { time: d, value: vs2 } : { time: d });
-    sZs_3.push(vs3 !== undefined ? { time: d, value: vs3 } : { time: d });
-    sZs_4.push(vs4 !== undefined ? { time: d, value: vs4 } : { time: d });
-    sZs_5.push(vs5 !== undefined ? { time: d, value: vs5 } : { time: d });
+    z20_1.push(zs1 !== undefined ? { time: d, value: zs1 } : { time: d });
+    z20_2.push(zs2 !== undefined ? { time: d, value: zs2 } : { time: d });
+    z20_3.push(zs3 !== undefined ? { time: d, value: zs3 } : { time: d });
+    z20_4.push(zs4 !== undefined ? { time: d, value: zs4 } : { time: d });
+    z20_5.push(zs5 !== undefined ? { time: d, value: zs5 } : { time: d });
 
-    sZl_1.push(vl1 !== undefined ? { time: d, value: vl1 } : { time: d });
-    sZl_2.push(vl2 !== undefined ? { time: d, value: vl2 } : { time: d });
-    sZl_3.push(vl3 !== undefined ? { time: d, value: vl3 } : { time: d });
-    sZl_4.push(vl4 !== undefined ? { time: d, value: vl4 } : { time: d });
-    sZl_5.push(vl5 !== undefined ? { time: d, value: vl5 } : { time: d });
+    z60_1.push(zl1 !== undefined ? { time: d, value: zl1 } : { time: d });
+    z60_2.push(zl2 !== undefined ? { time: d, value: zl2 } : { time: d });
+    z60_3.push(zl3 !== undefined ? { time: d, value: zl3 } : { time: d });
+    z60_4.push(zl4 !== undefined ? { time: d, value: zl4 } : { time: d });
+    z60_5.push(zl5 !== undefined ? { time: d, value: zl5 } : { time: d });
+
+    const compObj = {};
+    for (const k of Object.keys(compSeries)) {
+      compObj[k] = {
+        price: compSeries[k][d],
+        d1:   getPeriodReturn(k, d, 1),
+        d5:   getPeriodReturn(k, d, 5),
+        d30:  getPeriodReturn(k, d, 30),
+        d60:  getPeriodReturn(k, d, 60),
+        d90:  getPeriodReturn(k, d, 90),
+        d120: getPeriodReturn(k, d, 120)
+      };
+    }
 
     currentMetricsMap[d] = {
-      nav: activeDict[d],
-      comp: {
-        '運籌': compLookups['運籌'][d],
-        '優質': compLookups['優質'][d],
-        '樂活': compLookups['樂活'][d],
-        '00935': compLookups['00935'][d],
-        '00865B': compLookups['00865B'][d]
-      },
-      zs_f_00935: vs1,
-      zs_f_00865B: vs2,
-      zs_e_00865B: vs3,
-      zl_f_00935: vl1,
-      zl_f_00865B: vl2,
-      zl_e_00865B: vl3,
-      rel_f_00935: undefined,
-      rel_f_2330: undefined,
-      rel_f_twii: undefined,
-      rel_e_00865B: undefined,
-      patternTag: patternTags[d] || ''
+      normNav: undefined,
+      zs_f_00935: zs1,
+      zs_f_00865B: zs2,
+      zs_e_00865B: zs3,
+      zl_f_00935: zl1,
+      zl_f_00865B: zl2,
+      zl_e_00865B: zl3,
+      comp: compObj,
+      patternTag: ''
     };
+  }
+
+  z20SeriesMap['f_00935'].setData(z20_1);
+  z20SeriesMap['f_00865B'].setData(z20_2);
+  z20SeriesMap['e_00865B'].setData(z20_3);
+  z20SeriesMap['f_2330'].setData(z20_4);
+  z20SeriesMap['f_twii'].setData(z20_5);
+
+  z60SeriesMap['f_00935'].setData(z60_1);
+  z60SeriesMap['f_00865B'].setData(z60_2);
+  z60SeriesMap['e_00865B'].setData(z60_3);
+  z60SeriesMap['f_2330'].setData(z60_4);
+  z60SeriesMap['f_twii'].setData(z60_5);
+
+  const fullRange = { from: 0, to: alignedDates.length - 1 };
+  recalculateRatioChartForVisibleRange(fullRange);
+
+  [z20Chart, z60Chart, ratioChart, klineChart].forEach(c => {
+    c.timeScale().fitContent();
   });
 
-  z20SeriesMap['f_00935'].setData(sZs_1);
-  z20SeriesMap['f_00865B'].setData(sZs_2);
-  z20SeriesMap['e_00865B'].setData(sZs_3);
-  z20SeriesMap['f_2330'].setData(sZs_4);
-  z20SeriesMap['f_twii'].setData(sZs_5);
-
-  z60SeriesMap['f_00935'].setData(sZl_1);
-  z60SeriesMap['f_00865B'].setData(sZl_2);
-  z60SeriesMap['e_00865B'].setData(sZl_3);
-  z60SeriesMap['f_2330'].setData(sZl_4);
-  z60SeriesMap['f_twii'].setData(sZl_5);
-
-  recalculateRatioChartForVisibleRange(null);
-
-  z20Chart.timeScale().fitContent();
-  z60Chart.timeScale().fitContent();
-  ratioChart.timeScale().fitContent();
-  klineChart.timeScale().fitContent();
+  if (window.redrawTopHighlightZones) {
+    requestAnimationFrame(() => window.redrawTopHighlightZones());
+  }
 }
 
 async function boot() {
-  initCharts();
+  if (typeof LightweightCharts === 'undefined') {
+    showError('❌ 無法載入圖表繪製庫 <code>lightweight-charts.js</code>，請確認網路連線或同資料夾下是否有該檔案。');
+    return;
+  }
+
   try {
-    const res = await fetch('./data.json?t=' + Date.now());
-    if (!res.ok) {
-      showError('⚠️ 尚未找到 <b>data.json</b> 資料檔！請先到 GitHub 倉庫的 <b>Actions</b> 分頁手動執行一次 <b>Run workflow</b> 產生數據，再重新整理此網頁。');
-      return;
-    }
-    rawData = await res.json();
-    const updEl = document.getElementById('updateTime');
-    if (updEl) updEl.innerText = '最後更新：' + rawData.updated_at;
-    selectActiveFund('野村優質(累積)');
+    const resp = await fetch('./fund_data.json?t=' + Date.now());
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    rawData = await resp.json();
+
+    document.getElementById('updateTime').innerText =
+      `資料更新時間：${rawData.updated_at || '未知'}`;
+
+    initCharts();
+    selectActiveFund(activeFund);
   } catch (err) {
-    showError('⚠️ 載入資料發生錯誤：' + err.message);
+    showError(
+      `❌ 無法讀取 <code>fund_data.json</code>（錯誤：${err.message}）。<br>` +
+      `請先在終端機執行 <b><code>python fentch.py</code></b> 產生最新資料檔，並透過本地伺服器（例如 <code>python -m http.server 8000</code>）開啟網頁。`
+    );
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  if (typeof LightweightCharts === 'undefined') {
-    showError('⚠️ 圖表繪製元件載入失敗，請確認倉庫已有 lightweight-charts.js 或按 Ctrl + Shift + R 重新整理。');
-    return;
-  }
-  boot();
-});
+boot();
 </script>
 </body>
 </html>
