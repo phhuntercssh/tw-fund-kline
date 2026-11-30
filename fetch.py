@@ -7,33 +7,41 @@ import requests
 import yfinance as yf
 
 DATA_FILE = "data.json"
-START_DATE = "2023-11-01"
+START_DATE = "2021-10-01"
 
 FUNDS = {
     "野村台灣運籌": {
         "sitca_corp": "A0032",
         "fund_id": "20400862",
+        "cnyes_id": "A08016",
+        "moneydj_id": "ACNOM08",
         "keywords": ["野村台灣運籌", "台灣運籌"],
         "min_nav": 50.0,
-        "max_nav": 450.0
+        "max_nav": 500.0
     },
     "野村優質(累積)": {
         "sitca_corp": "A0032",
         "fund_id": "20400836",
+        "cnyes_id": "A08013",
+        "moneydj_id": "ACNOM05",
         "keywords": ["野村優質", "優質基金"],
         "min_nav": 80.0,
-        "max_nav": 450.0
+        "max_nav": 500.0
     },
     "施羅德台灣樂活A": {
         "sitca_corp": "A0042",
         "fund_id": "51990015",
+        "cnyes_id": "A32018",
+        "moneydj_id": "ACSLD18",
         "keywords": ["施羅德台灣樂活", "台灣樂活"],
         "min_nav": 30.0,
-        "max_nav": 200.0
+        "max_nav": 250.0
     },
     "安聯台灣科技": {
         "sitca_corp": "A0036",
         "fund_id": "18480065",
+        "cnyes_id": "A36004",
+        "moneydj_id": "ACDD04",
         "keywords": ["安聯台灣科技"],
         "min_nav": 80.0,
         "max_nav": 1200.0
@@ -60,6 +68,65 @@ def load_existing_data():
         except Exception as e:
             print(f"[警告] 讀取舊有 {DATA_FILE} 失敗：{e}", flush=True)
     return {"funds": {}, "benchmarks": {}}
+
+
+def fetch_moneydj_full_history(session, moneydj_id, min_nav, max_nav):
+    """從 MoneyDJ 嘉實資訊抓取自 2021 年起完整歷史淨值"""
+    url = f"https://moneydj.com{moneydj_id}"
+    out = {}
+    try:
+        resp = session.get(url, headers=HEADERS, timeout=15)
+        if resp.status_code != 200:
+            return out
+        parts = resp.text.strip().split(" ")
+        if len(parts) >= 2:
+            dates = parts[0].split(",")
+            navs = parts[1].split(",")
+            for d_raw, n_raw in zip(dates, navs):
+                d_clean = d_raw.strip().replace("/", "-")
+                if len(d_clean) == 8 and "-" not in d_clean:
+                    d_clean = f"{d_clean[:4]}-{d_clean[4:6]}-{d_clean[6:8]}"
+                if d_clean < START_DATE:
+                    continue
+                try:
+                    val = float(n_raw)
+                    if min_nav <= val <= max_nav:
+                        out[d_clean] = round(val, 4)
+                except ValueError:
+                    continue
+    except Exception as e:
+        print(f"    [MoneyDJ 歷史抓取異常 {moneydj_id}] {e}", flush=True)
+    return out
+
+
+def fetch_cnyes_full_history(session, cnyes_id, min_nav, max_nav):
+    """從鉅亨網基金 API 抓取完整歷史淨值（支援分頁抓滿 2021 至今）"""
+    out = {}
+    end_ts = int(time.time())
+    start_ts = int(datetime.datetime.strptime(START_DATE, "%Y-%m-%d").timestamp())
+    for page in range(1, 5):
+        url = f"https://cnyes.com{cnyes_id}/nav?startAt={start_ts}&endAt={end_ts}&page={page}&limit=500"
+        try:
+            resp = session.get(url, headers=HEADERS, timeout=15)
+            if resp.status_code != 200:
+                break
+            items = resp.json().get("items", {}).get("data", [])
+            if not items:
+                break
+            for row in items:
+                ts = row.get("tradeDate")
+                nav_v = row.get("nav")
+                if ts and nav_v is not None:
+                    dt_str = (datetime.datetime.fromtimestamp(int(ts), datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d")
+                    val = float(nav_v)
+                    if dt_str >= START_DATE and min_nav <= val <= max_nav:
+                        out[dt_str] = round(val, 4)
+            if len(items) < 500:
+                break
+            time.sleep(0.2)
+        except Exception:
+            break
+    return out
 
 
 def fetch_twse_stock_month(session, stock_no, year, month):
@@ -98,7 +165,7 @@ def fetch_sitca_daily_nav(session, corp_id, target_date_str):
     """從投信投顧公會 (SITCA) 查詢指定投信於單一交易日的所有基金淨值"""
     roc_parts = target_date_str.split("-")
     roc_date = f"{int(roc_parts[0]) - 1911}/{roc_parts[1]}/{roc_parts[2]}"
-    url = "https://sitca.org.tw"
+    url = "https://www.sitca.org.tw/ROC/Industry/IN2105.aspx"
     nav_results = {}
     try:
         resp_get = session.get(url, headers=HEADERS, timeout=15)
@@ -125,7 +192,7 @@ def fetch_sitca_daily_nav(session, corp_id, target_date_str):
                 for col_txt in cols[2:]:
                     try:
                         nav_v = float(col_txt.replace(",", ""))
-                        if 10.0 <= nav_v <= 1000.0:
+                        if 10.0 <= nav_v <= 2000.0:
                             nav_results[f_title] = round(nav_v, 4)
                             break
                     except ValueError:
@@ -204,7 +271,6 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
 def clean_and_validate_fund_navs(merged_all, benchmarks_data):
     """
     自動偵測並清除「大盤當天波動 > 0.3%，但基金淨值卻與前一日完全一模一樣」的異常凍結重複日
-    （徹底根治 2025/4/10–4/11 這類官網未更新導致的重複舊淨值問題）
     """
     twii_dict = benchmarks_data.get("加權指數", {})
     for fund_name, nav_map in merged_all.items():
@@ -220,7 +286,7 @@ def clean_and_validate_fund_navs(merged_all, benchmarks_data):
                 if prev_d in twii_dict and curr_d in twii_dict and twii_dict[prev_d] > 0:
                     twii_chg_pct = abs((twii_dict[curr_d] - twii_dict[prev_d]) / twii_dict[prev_d]) * 100
                     if twii_chg_pct > 0.3:
-                        print(f"🧹 [資料清洗] 清除異常重複淨值：{fund_name} {curr_d}（同前日 {nav_map[curr_d]}，大盤波動 {twii_chg_pct:.2f}%）", flush=True)
+                        print(f"?? [資料清洗] 清除異常重複淨值：{fund_name} {curr_d}（同前日 {nav_map[curr_d]}，大盤波動 {twii_chg_pct:.2f}%）", flush=True)
                         dates_to_remove.append(curr_d)
 
         for d in dates_to_remove:
@@ -244,13 +310,13 @@ def main():
     existing_benchmarks = existing.get("benchmarks", {})
     session = requests.Session()
 
-    # 1. 先更新大盤與 ETF 基準指標（確保有最新加權指數基準供清洗比對，並補齊 00865B）
+    # 1. 先更新大盤與 ETF 基準指標
     benchmarks_out = dict(existing_benchmarks)
     for name, ticker in BENCHMARKS.items():
         print(f"Fetching benchmark: {name} ({ticker})...", flush=True)
         benchmarks_out[name] = fetch_benchmark_history(session, ticker, existing_benchmarks.get(name, {}))
 
-    # 2. 載入現有基金資料並先清除所有異常淨值區間與重複凍結日
+    # 2. 載入現有基金資料，若某檔基金筆數不足 300 筆（例如剛新增的安聯台灣科技），自動透過 MoneyDJ/鉅亨網一次補滿完整歷史
     merged_all = {}
     for name, cfg in FUNDS.items():
         records = dict(existing_funds.get(name, {}))
@@ -259,15 +325,24 @@ def main():
                 d: v for d, v in records.items()
                 if not (d >= "2026-04-01" and v < 45.0)
             }
-        merged_all[name] = {
+        cleaned = {
             d: v for d, v in records.items()
             if cfg["min_nav"] <= v <= cfg["max_nav"]
         }
 
-    # 先清洗既有資料裡的假重複日（如 2025/4/11），讓下一步 backfill_corp_days 自動重抓補回
+        if len(cleaned) < 300:
+            print(f"Fetching full history for {name} (MoneyDJ {cfg['moneydj_id']} / Cnyes {cfg['cnyes_id']})...", flush=True)
+            mdj_hist = fetch_moneydj_full_history(session, cfg["moneydj_id"], cfg["min_nav"], cfg["max_nav"])
+            cnyes_hist = fetch_cnyes_full_history(session, cfg["cnyes_id"], cfg["min_nav"], cfg["max_nav"])
+            cleaned.update(mdj_hist)
+            cleaned.update(cnyes_hist)
+            print(f"  -> {name} 歷史回補取得 {len(cleaned)} 筆", flush=True)
+
+        merged_all[name] = cleaned
+
     clean_and_validate_fund_navs(merged_all, benchmarks_out)
 
-    # 3. 依投信分組執行 SITCA 官方修補空洞＋歷史回補
+    # 3. 依投信分組執行 SITCA 官方修補空洞＋最新交易日補齊
     corps = {}
     for name, info in FUNDS.items():
         corp_id = info["sitca_corp"]
