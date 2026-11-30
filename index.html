@@ -83,6 +83,40 @@
       border-color: #2962ff;
       font-weight: bold;
     }
+    .fund-dropdown {
+      position: relative;
+      display: inline-block;
+    }
+    .fund-dropdown-menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      background: #1e222d;
+      border: 1px solid #485c7b;
+      border-radius: 6px;
+      padding: 6px 10px;
+      min-width: 195px;
+      z-index: 999;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    }
+    .fund-dropdown-menu.open {
+      display: block;
+    }
+    .fund-dropdown-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 4px;
+      font-size: 12.5px;
+      color: #e0e3eb;
+      cursor: pointer;
+      user-select: none;
+      border-radius: 4px;
+    }
+    .fund-dropdown-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
     .chart-box {
       width: 100%;
       height: 230px;
@@ -164,8 +198,27 @@
     <div class="chart-header">
       <div id="klineTitle" class="chart-title">主圖：基金與基準走勢比較（同步基期前日 = 100）</div>
       <div class="legend-group">
-        <span style="color:#ffd54f;">● 野村運籌 / 優質</span>
-        <span style="color:#ff4081;">● 施羅德樂活</span>
+        <div class="fund-dropdown" id="mainFundDropdown">
+          <button type="button" id="btnMainFundDropdown" class="toggle-extra-btn active">顯示基金 (3/4) ▼</button>
+          <div class="fund-dropdown-menu" id="mainFundDropdownMenu">
+            <label class="fund-dropdown-item">
+              <input type="checkbox" value="安聯台灣科技" checked />
+              <span style="color:#ff9100;">● 安聯台灣科技</span>
+            </label>
+            <label class="fund-dropdown-item">
+              <input type="checkbox" value="野村優質(累積)" checked />
+              <span style="color:#ffd54f;">● 野村優質(累積)</span>
+            </label>
+            <label class="fund-dropdown-item">
+              <input type="checkbox" value="施羅德台灣樂活A" checked />
+              <span style="color:#ff4081;">● 施羅德台灣樂活A</span>
+            </label>
+            <label class="fund-dropdown-item">
+              <input type="checkbox" value="野村台灣運籌" />
+              <span style="color:#ffd54f;">● 野村台灣運籌</span>
+            </label>
+          </div>
+        </div>
         <span id="mainEtfLegend" style="display:inline-flex; gap:8px;">
           <span style="color:#00bcd4;">● 00935</span>
           <span style="color:#d500f9;">● 00865B</span>
@@ -184,7 +237,7 @@
   </div>
 <script>
 let rawData = null;
-let activeFund = '野村優質(累積)';
+let activeFund = '安聯台灣科技';
 
 let z20Chart, z60Chart, ratioChart, klineChart;
 let z20SeriesMap = {};
@@ -194,12 +247,14 @@ let topFundSeriesMap = {};
 let mainBenchSeriesMap = {};
 let patternSeriesList = [];
 let currentHighlightZones = [];
+let currentSignalVLines = [];
 
 let showZShortExtra = false;
 let showZLongExtra = false;
 let showMainEtf = true;
 let showMainIndex = false;
 let isWheelZoomEnabled = false;
+let selectedMainFunds = new Set(['安聯台灣科技', '野村優質(累積)', '施羅德台灣樂活A']);
 
 const WINDOW_CONFIGS = {
   '60D':  { label: '60日',  bars: 60,  step: 15,  zShort: 10, zLong: 20 },
@@ -222,9 +277,10 @@ let allHistoricalRatioMaps = {
 };
 
 const TOP_FUND_CONFIG = {
-  '野村台灣運籌': { color: '#ffd54f', label: '野村台灣運籌' },
+  '安聯台灣科技': { color: '#ff9100', label: '安聯台灣科技' },
   '野村優質(累積)': { color: '#ffd54f', label: '野村優質(累積)' },
-  '施羅德台灣樂活A': { color: '#ff4081', label: '施羅德台灣樂活A' }
+  '施羅德台灣樂活A': { color: '#ff4081', label: '施羅德台灣樂活A' },
+  '野村台灣運籌': { color: '#ffd54f', label: '野村台灣運籌' }
 };
 
 const LINE_COLORS = {
@@ -234,6 +290,27 @@ const LINE_COLORS = {
   f_2330: '#e91e63',
   f_twii: '#2962ff'
 };
+
+const Z2_SIGNAL_FUNDS = [
+  {
+    fundName: '安聯台灣科技',
+    shortLabel: '安聯',
+    upColor: '#ffff00',
+    downColor: '#00ff66'
+  },
+  {
+    fundName: '野村優質(累積)',
+    shortLabel: '優質',
+    upColor: '#fbc02d',
+    downColor: '#00897b'
+  },
+  {
+    fundName: '施羅德台灣樂活A',
+    shortLabel: '樂活',
+    upColor: '#ff6d00',
+    downColor: '#00e5ff'
+  }
+];
 
 function getBenchmarkMap(keyType) {
   if (!rawData || !rawData.benchmarks) return {};
@@ -458,6 +535,47 @@ function buildCombinedControlBar() {
       mainBenchSeriesMap['2330'].applyOptions({ visible: showMainIndex });
       mainBenchSeriesMap['twii'].applyOptions({ visible: showMainIndex });
     };
+  }
+
+  const btnFundDrop = document.getElementById('btnMainFundDropdown');
+  const menuFundDrop = document.getElementById('mainFundDropdownMenu');
+  if (btnFundDrop && menuFundDrop) {
+    btnFundDrop.onclick = (e) => {
+      e.stopPropagation();
+      menuFundDrop.classList.toggle('open');
+    };
+    menuFundDrop.onclick = (e) => e.stopPropagation();
+    document.addEventListener('click', () => menuFundDrop.classList.remove('open'));
+
+    const applyFundSelection = () => {
+      const checkboxes = Array.from(menuFundDrop.querySelectorAll('input[type="checkbox"]'));
+      const checkedVals = checkboxes.filter(cb => cb.checked).map(cb => cb.value);
+
+      if (checkedVals.length === 0) {
+        checkboxes.checked = true;
+        checkedVals.push(checkboxes.value);
+      }
+
+      selectedMainFunds = new Set(checkedVals);
+      btnFundDrop.innerText = `顯示基金 (${selectedMainFunds.size}/4) ▼`;
+
+      for (const [fName, series] of Object.entries(topFundSeriesMap)) {
+        series.applyOptions({ visible: selectedMainFunds.has(fName) });
+      }
+      document.querySelectorAll('.top-fund-pill').forEach(pill => {
+        pill.style.display = selectedMainFunds.has(pill.dataset.fund) ? 'inline-block' : 'none';
+      });
+
+      if (!selectedMainFunds.has(activeFund)) {
+        selectActiveFund(checkedVals);
+      }
+    };
+
+    menuFundDrop.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.onchange = applyFundSelection;
+    });
+
+    setTimeout(applyFundSelection, 0);
   }
 
   updatePresetBtnStyle();
@@ -707,6 +825,7 @@ function initCharts() {
     topFundSeriesMap[fName] = klineChart.addLineSeries({
       color: cfg.color,
       lineWidth: fName === activeFund ? 3 : 1.5,
+      visible: selectedMainFunds.has(fName),
       title: ''
     });
   }
@@ -750,6 +869,7 @@ function initCharts() {
     let closestFund = null;
     let minPixelDist = Infinity;
     for (const [fName, series] of Object.entries(topFundSeriesMap)) {
+      if (!selectedMainFunds.has(fName)) continue;
       const pointData = param.seriesData.get(series);
       if (pointData && pointData.value !== undefined) {
         const coordY = series.priceToCoordinate(pointData.value);
@@ -800,7 +920,7 @@ function initCharts() {
   `;
   document.body.appendChild(tooltip);
 
-  const COL_KEYS = ['運籌', '優質', '樂活', '00935', '00865B'];
+  const COL_KEYS = ['安聯科技', '優質', '樂活', '運籌', '00935', '00865B'];
   const PERIOD_ROWS = [
     { key: 'd1', label: '單日' },
     { key: 'd5', label: '5日' },
@@ -901,9 +1021,10 @@ function initCharts() {
           <thead>
             <tr style="border-bottom:1px solid #363a45;">
               <th style="padding:3px 6px 3px 2px; text-align:left; color:#9598a1; font-weight:normal;">週期</th>
-              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">運籌</th>
+              <th style="padding:3px 6px; text-align:right; color:#ff9100;">安聯科技</th>
               <th style="padding:3px 6px; text-align:right; color:#ffd54f;">優質</th>
               <th style="padding:3px 6px; text-align:right; color:#ff4081;">樂活</th>
+              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">運籌</th>
               <th style="padding:3px 6px; text-align:right; color:#00bcd4;">00935</th>
               <th style="padding:3px 6px; text-align:right; color:#d500f9;">00865B</th>
             </tr>
@@ -926,12 +1047,16 @@ function initCharts() {
         html += `<div style="margin-top:5px; padding-top:5px; border-top:1px dashed #485c7b; font-size:11.5px;">${m.patternTag}</div>`;
       }
 
+      if (m.z2SignalTag) {
+        html += `<div style="margin-top:4px; padding-top:4px; border-top:1px dashed #485c7b; font-size:11.5px;">${m.z2SignalTag}</div>`;
+      }
+
       tooltip.innerHTML = html;
       tooltip.style.display = 'block';
 
       const mouseX = param.sourceEvent ? param.sourceEvent.clientX : 0;
       const mouseY = param.sourceEvent ? param.sourceEvent.clientY : 0;
-      const boxW = tooltip.offsetWidth || 415;
+      const boxW = tooltip.offsetWidth || 460;
       const boxH = tooltip.offsetHeight || 315;
       const leftPos = (mouseX + boxW + 20 > window.innerWidth) ? (mouseX - boxW - 15) : (mouseX + 16);
       const topPos = (mouseY + boxH + 20 > window.innerHeight) ? Math.max(10, window.innerHeight - boxH - 15) : (mouseY + 16);
@@ -939,22 +1064,23 @@ function initCharts() {
       tooltip.style.top = topPos + 'px';
     });
   });
-  const topHighlightCharts = [
-    { chart: z20Chart, containerId: 'z20-chart' },
-    { chart: z60Chart, containerId: 'z60-chart' },
-    { chart: ratioChart, containerId: 'ratio-chart' }
+  const overlayTargetCharts = [
+    { chart: z20Chart, containerId: 'z20-chart', drawBgZones: true },
+    { chart: z60Chart, containerId: 'z60-chart', drawBgZones: true },
+    { chart: ratioChart, containerId: 'ratio-chart', drawBgZones: true },
+    { chart: klineChart, containerId: 'kline-chart', drawBgZones: false }
   ];
 
-  const highlightCanvases = topHighlightCharts.map(({ chart, containerId }) => {
+  const overlayCanvases = overlayTargetCharts.map(({ chart, containerId, drawBgZones }) => {
     const container = document.getElementById(containerId);
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:absolute; top:0; left:0; pointer-events:none; z-index:2;';
     container.appendChild(canvas);
-    return { chart, container, canvas };
+    return { chart, container, canvas, drawBgZones };
   });
 
   window.redrawTopHighlightZones = function () {
-    highlightCanvases.forEach(({ chart, container, canvas }) => {
+    overlayCanvases.forEach(({ chart, container, canvas, drawBgZones }) => {
       if (!chart || !container) return;
       const dpr = window.devicePixelRatio || 1;
       const w = container.clientWidth;
@@ -969,27 +1095,57 @@ function initCharts() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      if (!currentHighlightZones || currentHighlightZones.length === 0) return;
-
       const ts = chart.timeScale();
       const plotH = Math.max(0, h - 26);
       const barSpacing = ts.options().barSpacing || 6;
       const halfBar = Math.max(2, barSpacing / 2);
 
-      currentHighlightZones.forEach(zone => {
-        const x1 = ts.timeToCoordinate(zone.startDate);
-        const x2 = ts.timeToCoordinate(zone.endDate);
-        if (x1 === null && x2 === null) return;
+      // 1. 繪製上方三圖的透明綠底 / 透明白底時間區塊
+      if (drawBgZones && currentHighlightZones && currentHighlightZones.length > 0) {
+        currentHighlightZones.forEach(zone => {
+          const x1 = ts.timeToCoordinate(zone.startDate);
+          const x2 = ts.timeToCoordinate(zone.endDate);
+          if (x1 === null && x2 === null) return;
 
-        const leftX = (x1 !== null ? x1 : 0) - halfBar;
-        const rightX = (x2 !== null ? x2 : w) + halfBar;
-        const rectW = Math.max(2, rightX - leftX);
+          const leftX = (x1 !== null ? x1 : 0) - halfBar;
+          const rightX = (x2 !== null ? x2 : w) + halfBar;
+          const rectW = Math.max(2, rightX - leftX);
 
-        ctx.fillStyle = zone.type === 'white'
-          ? 'rgba(255, 255, 255, 0.16)'
-          : 'rgba(0, 230, 118, 0.14)';
-        ctx.fillRect(leftX, 0, rectW, plotH);
-      });
+          ctx.fillStyle = zone.type === 'white'
+            ? 'rgba(255, 255, 255, 0.16)'
+            : 'rgba(0, 230, 118, 0.14)';
+          ctx.fillRect(leftX, 0, rectW, plotH);
+        });
+      }
+
+      // 2. 繪製四張圖同步的圖 2（三基金 ÷ 00865B）突破 -2.0 與貫穿 +2.0 垂直訊號線
+      if (currentSignalVLines && currentSignalVLines.length > 0) {
+        const xOffsetCount = {};
+        currentSignalVLines.forEach(sig => {
+          const x = ts.timeToCoordinate(sig.date);
+          if (x === null || x < 0 || x > w) return;
+
+          const idxSameDay = xOffsetCount[sig.date] || 0;
+          xOffsetCount[sig.date] = idxSameDay + 1;
+          const drawX = x + (idxSameDay * 2.5);
+
+          ctx.save();
+          ctx.strokeStyle = sig.color;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(drawX, 0);
+          ctx.lineTo(drawX, plotH);
+          ctx.stroke();
+
+          ctx.setLineDash([]);
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillStyle = sig.color;
+          const tagY = 11 + (idxSameDay * 12);
+          ctx.fillText(sig.tagText, Math.min(w - 36, drawX + 3), tagY);
+          ctx.restore();
+        });
+      }
     });
   };
 
@@ -1186,9 +1342,10 @@ function renderAll() {
   if (zLongTitleEl) zLongTitleEl.innerText = `附圖 2：${wCfg.zLong} 日長週期 Z-Score（趨勢定調主軸）`;
 
   const compSeries = {
-    '運籌': rawData.funds['野村台灣運籌'] || {},
+    '安聯科技': rawData.funds['安聯台灣科技'] || {},
     '優質': rawData.funds['野村優質(累積)'] || {},
     '樂活': rawData.funds['施羅德台灣樂活A'] || {},
+    '運籌': rawData.funds['野村台灣運籌'] || {},
     '00935': etf00935Map,
     '00865B': etf00865BMap
   };
@@ -1299,9 +1456,67 @@ function renderAll() {
       zl_f_00865B: zl2,
       zl_e_00865B: zl3,
       comp: compObj,
-      patternTag: ''
+      patternTag: '',
+      z2SignalTag: ''
     };
   }
+
+  // 偵測附圖 2（長週期 Z-Score）：三基金 ÷ 00865B 由下往上突破 -2.0（亮黃/黃/橘）與由上往下貫穿 +2.0（亮綠/綠/亮藍）
+  currentSignalVLines = [];
+  const alignedSet = new Set(alignedDates);
+
+  Z2_SIGNAL_FUNDS.forEach(item => {
+    const fMap = rawData.funds[item.fundName] || {};
+    const fDates = Object.keys(fMap).sort((a, b) => a.localeCompare(b));
+    const ratio865Map = {};
+    for (const d of fDates) {
+      const fv = fMap[d];
+      const ev = etf00865BMap[d];
+      if (fv > 0 && ev > 0) ratio865Map[d] = fv / ev;
+    }
+
+    const zLongSeries = calcRollingZScore(ratio865Map, fDates, wCfg.zLong);
+
+    for (let i = 1; i < fDates.length; i++) {
+      const prevD = fDates[i - 1];
+      const currD = fDates[i];
+      if (!alignedSet.has(currD)) continue;
+
+      const prevZ = zLongSeries[prevD];
+      const currZ = zLongSeries[currD];
+      if (typeof prevZ !== 'number' || typeof currZ !== 'number') continue;
+
+      if (prevZ <= -2.0 && currZ > -2.0) {
+        const tagText = `${item.shortLabel}▲-2`;
+        currentSignalVLines.push({
+          date: currD,
+          color: item.upColor,
+          tagText
+        });
+        if (currentMetricsMap[currD]) {
+          const badge = `<span style="color:${item.upColor}; font-weight:bold;">▲ ${item.shortLabel}/865B 圖2突破 -2.0</span>`;
+          currentMetricsMap[currD].z2SignalTag = currentMetricsMap[currD].z2SignalTag
+            ? `${currentMetricsMap[currD].z2SignalTag} ｜ ${badge}`
+            : badge;
+        }
+      }
+
+      if (prevZ >= 2.0 && currZ < 2.0) {
+        const tagText = `${item.shortLabel}▼+2`;
+        currentSignalVLines.push({
+          date: currD,
+          color: item.downColor,
+          tagText
+        });
+        if (currentMetricsMap[currD]) {
+          const badge = `<span style="color:${item.downColor}; font-weight:bold;">▼ ${item.shortLabel}/865B 圖2貫穿 +2.0</span>`;
+          currentMetricsMap[currD].z2SignalTag = currentMetricsMap[currD].z2SignalTag
+            ? `${currentMetricsMap[currD].z2SignalTag} ｜ ${badge}`
+            : badge;
+        }
+      }
+    }
+  });
 
   z20SeriesMap['f_00935'].setData(z20_1);
   z20SeriesMap['f_00865B'].setData(z20_2);
