@@ -38,8 +38,9 @@ FUNDS = {
         "max_nav": 250.0
     },
     "安聯台灣科技": {
-        "sitca_corp": "A0036",
+        "sitca_corp": "A0034",
         "fund_id": "18480065",
+        "yf_ticker": "0P00006AAO.TW",
         "cnyes_id": "A36004",
         "moneydj_id": "ACDD04",
         "keywords": ["安聯台灣科技"],
@@ -47,6 +48,7 @@ FUNDS = {
         "max_nav": 1500.0
     }
 }
+
 
 BENCHMARKS = {
     "00935": "00935.TW",
