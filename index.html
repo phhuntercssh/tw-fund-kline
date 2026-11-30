@@ -1174,24 +1174,67 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
   const greenFlags = new Array(n).fill(false);
   const whiteFlags = new Array(n).fill(false);
 
+  // 精準波段回檔偵測：僅標記「波段高點 -> 波段谷底」真正下跌 ≥ 5% 的區段，反彈上漲段不誤標綠線
   let peakIdx = 0;
   let peakVal = navArr.at(0);
+  let troughIdx = 0;
+  let troughVal = navArr.at(0);
+  let inDrawdown = false;
 
   for (let i = 1; i < n; i++) {
     const v = navArr.at(i);
     if (typeof v !== 'number') continue;
 
-    if (typeof peakVal !== 'number' || v >= peakVal) {
-      peakVal = v;
+    if (typeof peakVal !== 'number') {
       peakIdx = i;
+      peakVal = v;
+      troughIdx = i;
+      troughVal = v;
+      continue;
+    }
+
+    if (!inDrawdown) {
+      if (v >= peakVal) {
+        peakIdx = i;
+        peakVal = v;
+        troughIdx = i;
+        troughVal = v;
+      } else {
+        if (v < troughVal) {
+          troughIdx = i;
+          troughVal = v;
+        }
+        const dd = (troughVal - peakVal) / peakVal;
+        if (dd <= -0.05) {
+          inDrawdown = true;
+          for (let k = peakIdx; k <= troughIdx; k++) {
+            greenFlags[k] = true;
+          }
+        }
+      }
     } else {
-      const dd = (v - peakVal) / peakVal;
-      if (dd <= -0.05) {
-        for (let k = peakIdx; k <= i; k++) greenFlags[k] = true;
+      // 已處於回檔波段中：若繼續破底，延伸綠線至新谷底
+      if (v <= troughVal) {
+        troughIdx = i;
+        troughVal = v;
+        for (let k = peakIdx; k <= troughIdx; k++) {
+          greenFlags[k] = true;
+        }
+      } else {
+        // 從谷底反彈回升：若反彈幅度超過谷底 +2.5% 或已突破前波高點，結束本段回檔並重新尋找下一波段高點
+        const reboundPct = (v - troughVal) / troughVal;
+        if (v >= peakVal || reboundPct >= 0.025) {
+          inDrawdown = false;
+          peakIdx = i;
+          peakVal = v;
+          troughIdx = i;
+          troughVal = v;
+        }
       }
     }
   }
 
+  // 連漲後單日急跌 ≥ 5%（白線）
   for (let i = 2; i < n; i++) {
     const vPrev2 = navArr.at(i - 2);
     const vPrev1 = navArr.at(i - 1);
@@ -1206,6 +1249,7 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     }
   }
 
+  // 彙整連續綠底／白底時間區段供上方三圖繪製垂直透明背景
   let curType = null;
   let zoneStart = null;
   for (let i = 0; i < n; i++) {
@@ -1282,6 +1326,7 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     requestAnimationFrame(() => window.redrawTopHighlightZones());
   }
 }
+
 
 function calcRollingZScore(ratioMap, allDates, windowSize) {
   const result = {};
