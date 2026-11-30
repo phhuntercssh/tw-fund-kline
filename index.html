@@ -234,6 +234,16 @@ const LINE_COLORS = {
   f_2330: '#e91e63',
   f_twii: '#2962ff'
 };
+
+function getBenchmarkMap(keyType) {
+  if (!rawData || !rawData.benchmarks) return {};
+  const b = rawData.benchmarks;
+  if (keyType === '00935') return b['00935'] || {};
+  if (keyType === '00865B') return b['00865B'] || {};
+  if (keyType === '2330') return b['台積電'] || b['2330'] || {};
+  if (keyType === 'twii') return b['加權指數'] || b['twii'] || b['^TWII'] || {};
+  return {};
+}
 function showError(msg) {
   const banner = document.getElementById('statusBanner');
   if (banner) {
@@ -562,10 +572,10 @@ function recalculateRatioChartForVisibleRange(logicalRange) {
   }
 
   const benchMaps = {
-    '00935': rawData.benchmarks['00935'] || {},
-    '00865B': rawData.benchmarks['00865B'] || {},
-    '2330': rawData.benchmarks['2330'] || {},
-    'twii': rawData.benchmarks['twii'] || {}
+    '00935': getBenchmarkMap('00935'),
+    '00865B': getBenchmarkMap('00865B'),
+    '2330': getBenchmarkMap('2330'),
+    'twii': getBenchmarkMap('twii')
   };
   for (const [bKey, bMap] of Object.entries(benchMaps)) {
     const bVal = getSyncBaseVal(bMap);
@@ -1146,10 +1156,10 @@ function renderAll() {
   if (!rawData || !rawData.funds) return;
 
   const activeNavMap = rawData.funds[activeFund] || {};
-  const etf00935Map = rawData.benchmarks['00935'] || {};
-  const etf00865BMap = rawData.benchmarks['00865B'] || {};
-  const tsmcMap = rawData.benchmarks['2330'] || {};
-  const twiiMap = rawData.benchmarks['twii'] || {};
+  const etf00935Map = getBenchmarkMap('00935');
+  const etf00865BMap = getBenchmarkMap('00865B');
+  const tsmcMap = getBenchmarkMap('2330');
+  const twiiMap = getBenchmarkMap('twii');
 
   const allFundDates = Object.keys(activeNavMap).sort((a, b) => a.localeCompare(b));
   if (allFundDates.length === 0) {
@@ -1324,7 +1334,7 @@ async function boot() {
   }
 
   try {
-    const resp = await fetch('./fund_data.json?t=' + Date.now());
+    const resp = await fetch('./data.json?t=' + Date.now());
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     rawData = await resp.json();
 
@@ -1335,8 +1345,8 @@ async function boot() {
     selectActiveFund(activeFund);
   } catch (err) {
     showError(
-      `❌ 無法讀取 <code>fund_data.json</code>（錯誤：${err.message}）。<br>` +
-      `請先在終端機執行 <b><code>python fentch.py</code></b> 產生最新資料檔，並透過本地伺服器（例如 <code>python -m http.server 8000</code>）開啟網頁。`
+      `❌ 無法讀取 <code>data.json</code>（錯誤：${err.message}）。<br>` +
+      `請先在終端機執行 <b><code>python fetch.py</code></b> 產生最新資料檔，並透過本地伺服器（例如 <code>python -m http.server 8000</code>）開啟網頁。`
     );
   }
 }
