@@ -920,7 +920,7 @@ function initCharts() {
   `;
   document.body.appendChild(tooltip);
 
-  const COL_KEYS = ['安聯科技', '優質', '樂活', '運籌', '00935', '00865B'];
+  const COL_KEYS = ['安科技', '野優質', '施樂活', '野運籌', '00935', '00865B'];
   const PERIOD_ROWS = [
     { key: 'd1', label: '單日' },
     { key: 'd5', label: '5日' },
@@ -1021,10 +1021,10 @@ function initCharts() {
           <thead>
             <tr style="border-bottom:1px solid #363a45;">
               <th style="padding:3px 6px 3px 2px; text-align:left; color:#9598a1; font-weight:normal;">週期</th>
-              <th style="padding:3px 6px; text-align:right; color:#ff9100;">安聯科技</th>
-              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">優質</th>
-              <th style="padding:3px 6px; text-align:right; color:#ff4081;">樂活</th>
-              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">運籌</th>
+              <th style="padding:3px 6px; text-align:right; color:#ff9100;">安科技</th>
+              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">野優質</th>
+              <th style="padding:3px 6px; text-align:right; color:#ff4081;">施樂活</th>
+              <th style="padding:3px 6px; text-align:right; color:#ffd54f;">野運籌</th>
               <th style="padding:3px 6px; text-align:right; color:#00bcd4;">00935</th>
               <th style="padding:3px 6px; text-align:right; color:#d500f9;">00865B</th>
             </tr>
@@ -1387,10 +1387,10 @@ function renderAll() {
   if (zLongTitleEl) zLongTitleEl.innerText = `附圖 2：${wCfg.zLong} 日長週期 Z-Score（趨勢定調主軸）`;
 
   const compSeries = {
-    '安聯科技': rawData.funds['安聯台灣科技'] || {},
-    '優質': rawData.funds['野村優質(累積)'] || {},
-    '樂活': rawData.funds['施羅德台灣樂活A'] || {},
-    '運籌': rawData.funds['野村台灣運籌'] || {},
+    '安科技': rawData.funds['安聯台灣科技'] || {},
+    '野優質': rawData.funds['野村優質(累積)'] || {},
+    '施樂活': rawData.funds['施羅德台灣樂活A'] || {},
+    '野運籌': rawData.funds['野村台灣運籌'] || {},
     '00935': etf00935Map,
     '00865B': etf00865BMap
   };
