@@ -437,11 +437,17 @@ def main():
     session = requests.Session()
 
     # 1. 先更新大盤與 ETF 基準指標（確保有最新加權指數基準供清洗比對，並補齊 00865B）
+    # 1. 先更新大盤與 ETF 基準指標
     benchmarks_out = dict(existing_benchmarks)
     for name, ticker in BENCHMARKS.items():
         print(f"Fetching benchmark: {name} ({ticker})...", flush=True)
         benchmarks_out[name] = fetch_benchmark_history(session, ticker, existing_benchmarks.get(name, {}))
 
+    # ★ 新增這兩行：抓完大盤與台積電立刻寫入 data.json，避免後面基金回補耗時過久導致沒存到檔
+    save_progress(existing_funds, benchmarks_out)
+    print("  -> 已即時將最新指數與台積電寫入 data.json", flush=True)
+
+    
     # 2. 載入現有基金資料並先清除所有異常淨值區間與重複凍結日
     merged_all = {}
     for name, cfg in FUNDS.items():
