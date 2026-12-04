@@ -342,6 +342,51 @@ def fetch_twse_stock_month(session, stock_no, year, month):
 
     return parsed
 
+
+def fetch_twse_2330_fallback(session):
+    """專門補齊台積電(2330)最新交易日收盤價（繞過 yfinance 延遲與單一 API 限流）"""
+    extra = {}
+    # 來源 A：證交所 OpenAPI 全市場每日收盤（海外機房最穩定）
+    try:
+        r = session.get("https://twse.com.tw", headers=HEADERS, timeout=20)
+        if r.status_code == 200:
+            for item in r.json():
+                if str(item.get("Code", "")).strip() == "2330":
+                    c_str = str(item.get("ClosingPrice", "")).replace(",", "").strip()
+                    roc_d = str(item.get("Date", "")).strip()
+                    if c_str and c_str != "--" and len(roc_d) == 7:
+                        d_iso = f"{int(roc_d[:3])+1911:04d}-{int(roc_d[3:5]):02d}-{int(roc_d[5:7]):02d}"
+                        extra[d_iso] = round(float(c_str), 2)
+    except Exception as e:
+        print(f"    [2330 OpenAPI 異常] {e}", flush=True)
+
+    # 來源 B：證交所每日收盤行情（可抓指定日期，補齊 12/01 ~ 昨日）
+    now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
+    for offset in range(7):
+        dt = now_tw - datetime.timedelta(days=offset)
+        if dt.weekday() >= 5:
+            continue
+        d_compact = dt.strftime("%Y%m%d")
+        d_iso = dt.strftime("%Y-%m-%d")
+        if d_iso in extra:
+            continue
+        try:
+            url = f"https://twse.com.tw{d_compact}&type=24"
+            r = session.get(url, headers=HEADERS, timeout=15)
+            if r.status_code == 200:
+                js = r.json()
+                for table in js.get("tables", []):
+                    for row in table.get("data", []):
+                        if row and str(row[0]).strip() == "2330":
+                            close_val = re.sub(r"<[^>]+>", "", str(row[8])).replace(",", "").strip()
+                            if close_val and close_val != "--":
+                                extra[d_iso] = round(float(close_val), 2)
+        except Exception:
+            pass
+        time.sleep(0.3)
+    return extra
+
+
 def fetch_benchmark_history(session, ticker, existing_dict=None):
     """抓取基準指數/ETF完整歷史，並透過四重備援機制補齊最新交易日"""
     result = dict(existing_dict) if existing_dict else {}
@@ -369,6 +414,9 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                         result[date_str] = round(float(val), 2)
 
         if ticker.endswith(".TW"):
+            if stock_no == "2330":
+                result.update(fetch_twse_2330_fallback(session))
+
             stock_no = ticker.replace(".TW", "")
             now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
             prev_month_dt = now_tw.replace(day=1) - datetime.timedelta(days=1)
