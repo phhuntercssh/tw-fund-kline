@@ -192,7 +192,7 @@ def find_missing_gaps(corp_funds_map):
     return gaps
 
 
-def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
+def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=5):
     """優先修補中間斷層空洞與最新淨值，空洞修補完後自動接續往 2010 年推進"""
     try:
         url, hidden_fields = init_sitca_session(session)
@@ -473,7 +473,7 @@ def main():
 
     for corp_id, corp_funds_map in corps.items():
         print(f"Processing SITCA corp {corp_id}...", flush=True)
-        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120)
+        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=5)
         save_progress(merged_all, benchmarks_out)
         print(f"  -> 已即時保存 {corp_id} 進度至 data.json", flush=True)
 
