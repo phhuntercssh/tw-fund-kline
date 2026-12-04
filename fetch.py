@@ -393,8 +393,8 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
 
 def clean_and_validate_fund_navs(merged_all, benchmarks_data):
     """
-    自動偵測並清除「大盤當天波動 > 0.3%，但基金淨值卻與前一日完全一模一樣」的異常凍結重複日
-    （徹底根治 2025/4/10–4/11 這類官網未更新導致的重複舊淨值問題）
+    僅清除「連續 2 個交易日以上淨值完全凍結不動」的異常資料，
+    避免誤殺單日持股漲跌互抵、淨值恰好與前日相同的真實淨值，防止陷入「抓了又刪」死循環
     """
     twii_dict = benchmarks_data.get("加權指數", {})
     for fund_name, nav_map in merged_all.items():
@@ -403,18 +403,22 @@ def clean_and_validate_fund_navs(merged_all, benchmarks_data):
         sorted_dates = sorted(nav_map.keys())
         dates_to_remove = []
 
-        for i in range(1, len(sorted_dates)):
-            prev_d = sorted_dates[i - 1]
-            curr_d = sorted_dates[i]
-            if abs(nav_map[curr_d] - nav_map[prev_d]) < 1e-6:
-                if prev_d in twii_dict and curr_d in twii_dict and twii_dict[prev_d] > 0:
-                    twii_chg_pct = abs((twii_dict[curr_d] - twii_dict[prev_d]) / twii_dict[prev_d]) * 100
-                    if twii_chg_pct > 0.3:
-                        print(f"🧹 [資料清洗] 清除異常重複淨值：{fund_name} {curr_d}（同前日 {nav_map[curr_d]}，大盤波動 {twii_chg_pct:.2f}%）", flush=True)
-                        dates_to_remove.append(curr_d)
+        for i in range(2, len(sorted_dates)):
+            d0 = sorted_dates[i - 2]
+            d1 = sorted_dates[i - 1]
+            d2 = sorted_dates[i]
+            # 只有當連續兩天（d1 與 d2）都跟 d0 完全一模一樣，且期間大盤明顯波動時才視為凍結異常
+            if abs(nav_map[d1] - nav_map[d0]) < 1e-6 and abs(nav_map[d2] - nav_map[d0]) < 1e-6:
+                if d0 in twii_dict and d2 in twii_dict and twii_dict[d0] > 0:
+                    twii_chg_pct = abs((twii_dict[d2] - twii_dict[d0]) / twii_dict[d0]) * 100
+                    if twii_chg_pct > 0.5:
+                        print(f"🧹 [資料清洗] 清除連續凍結異常：{fund_name} {d1}~{d2}（連兩日同 {nav_map[d0]}）", flush=True)
+                        dates_to_remove.extend([d1, d2])
 
-        for d in dates_to_remove:
-            del nav_map[d]
+        for d in set(dates_to_remove):
+            if d in nav_map:
+                del nav_map[d]
+
 def save_progress(merged_all, benchmarks_data):
     clean_and_validate_fund_navs(merged_all, benchmarks_data)
     output = {
