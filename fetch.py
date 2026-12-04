@@ -343,108 +343,8 @@ def fetch_twse_stock_month(session, stock_no, year, month):
     return parsed
 
 
-def fetch_twse_2330_fallback(session):
-    """專門補齊台積電(2330)最新交易日收盤價（繞過 yfinance 延遲與單一 API 限流）"""
-    extra = {}
-    # 來源 A：證交所 OpenAPI 全市場每日收盤（海外機房最穩定）
-    try:
-        r = session.get("https://twse.com.tw", headers=HEADERS, timeout=20)
-        if r.status_code == 200:
-            for item in r.json():
-                if str(item.get("Code", "")).strip() == "2330":
-                    c_str = str(item.get("ClosingPrice", "")).replace(",", "").strip()
-                    roc_d = str(item.get("Date", "")).strip()
-                    if c_str and c_str != "--" and len(roc_d) == 7:
-                        d_iso = f"{int(roc_d[:3])+1911:04d}-{int(roc_d[3:5]):02d}-{int(roc_d[5:7]):02d}"
-                        extra[d_iso] = round(float(c_str), 2)
-    except Exception as e:
-        print(f"    [2330 OpenAPI 異常] {e}", flush=True)
-
-    # 來源 B：證交所每日收盤行情（可抓指定日期，補齊 12/01 ~ 昨日）
-    now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
-    for offset in range(7):
-        dt = now_tw - datetime.timedelta(days=offset)
-        if dt.weekday() >= 5:
-            continue
-        d_compact = dt.strftime("%Y%m%d")
-        d_iso = dt.strftime("%Y-%m-%d")
-        if d_iso in extra:
-            continue
-        try:
-            url = f"https://twse.com.tw{d_compact}&type=24"
-            r = session.get(url, headers=HEADERS, timeout=15)
-            if r.status_code == 200:
-                js = r.json()
-                for table in js.get("tables", []):
-                    for row in table.get("data", []):
-                        if row and str(row[0]).strip() == "2330":
-                            close_val = re.sub(r"<[^>]+>", "", str(row[8])).replace(",", "").strip()
-                            if close_val and close_val != "--":
-                                extra[d_iso] = round(float(close_val), 2)
-        except Exception:
-            pass
-        time.sleep(0.3)
-    return extra
-
-
-import urllib3
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-def fetch_2330_direct(session):
-    """繞過證交所 SSL 憑證鏈錯誤，直接從 TWSE 與 Yahoo Chart API 補齊台積電最新收盤價"""
-    extra = {}
-    # 1. Yahoo Finance v8 Chart API（直接抓取 2330.TW 最近 1 個月每日收盤，不受 yf.download 快取延遲影響）
-    try:
-        y_url = "https://yahoo.com"
-        r = session.get(y_url, headers=HEADERS, timeout=15)
-        if r.status_code == 200:
-            res = r.json()["chart"]["result"][0]
-            timestamps = res.get("timestamp", [])
-            closes = res["indicators"]["quote"][0].get("close", [])
-            for ts, c in zip(timestamps, closes):
-                if c is not None and float(c) > 0:
-                    dt_tw = datetime.datetime.fromtimestamp(ts, datetime.timezone(datetime.timedelta(hours=8)))
-                    d_iso = dt_tw.strftime("%Y-%m-%d")
-                    extra[d_iso] = round(float(c), 2)
-    except Exception as e:
-        print(f"    [2330 Yahoo Chart 異常] {e}", flush=True)
-
-    # 2. 證交所 OpenAPI（加上 verify=False 解決 Linux SSL 憑證錯誤）
-    try:
-        r = session.get("https://twse.com.tw", headers=HEADERS, timeout=20, verify=False)
-        if r.status_code == 200:
-            for item in r.json():
-                if str(item.get("Code", "")).strip() == "2330":
-                    c_str = str(item.get("ClosingPrice", "")).replace(",", "").strip()
-                    roc_d = str(item.get("Date", "")).strip()
-                    if c_str and c_str != "--" and len(roc_d) == 7:
-                        d_iso = f"{int(roc_d[:3])+1911:04d}-{int(roc_d[3:5]):02d}-{int(roc_d[5:7]):02d}"
-                        extra[d_iso] = round(float(c_str), 2)
-    except Exception as e:
-        print(f"    [2330 OpenAPI 異常] {e}", flush=True)
-
-    # 3. 證交所 STOCK_DAY 月報表（加上 verify=False）
-    now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
-    try:
-        url = f"https://twse.com.tw{now_tw.year}{now_tw.month:02d}01&stockNo=2330"
-        r = session.get(url, headers=HEADERS, timeout=15, verify=False)
-        if r.status_code == 200:
-            for row in r.json().get("data", []):
-                parts = str(row[0]).strip().split("/")
-                c_str = str(row[6]).replace(",", "").strip()
-                if len(parts) == 3 and c_str and c_str != "--":
-                    d_iso = f"{int(parts[0])+1911:04d}-{int(parts[1]):02d}-{int(parts[2]):02d}"
-                    extra[d_iso] = round(float(c_str), 2)
-    except Exception as e:
-        print(f"    [2330 STOCK_DAY 異常] {e}", flush=True)
-
-    print(f"    [2330 補齊結果] 抓到最近日期: {sorted(extra.keys())[-5:]}", flush=True)
-    return extra
-
-
-
 def fetch_benchmark_history(session, ticker, existing_dict=None):
-    """抓取基準指數/ETF完整歷史，並透過四重備援機制補齊最新交易日"""
+    """抓取基準指數/ETF完整歷史，並透過 TWSE 與 FinMind 補齊最新交易日"""
     result = dict(existing_dict) if existing_dict else {}
     try:
         df = yf.download(ticker, start=START_DATE, progress=False, auto_adjust=True)
@@ -469,12 +369,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                     if date_str >= START_DATE:
                         result[date_str] = round(float(val), 2)
 
-        if ticker == "2330.TW":
-            result.update(fetch_2330_direct(session))        
         if ticker.endswith(".TW"):
-            if stock_no == "2330":
-                result.update(fetch_twse_2330_fallback(session))
-
             stock_no = ticker.replace(".TW", "")
             now_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date()
             prev_month_dt = now_tw.replace(day=1) - datetime.timedelta(days=1)
@@ -484,10 +379,6 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                     result.update(twse_data)
                 time.sleep(0.3)
 
-            latest_openapi = fetch_twse_openapi_latest(session, stock_no)
-            if latest_openapi:
-                result.update(latest_openapi)
-
     except Exception as e:
         print(f"    [基準指標異常 {ticker}] {e}", flush=True)
 
@@ -496,6 +387,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
         last_k = list(sorted_res.keys())[-1]
         print(f"  -> {ticker} 最新資料日期: {last_k} = {sorted_res[last_k]}", flush=True)
     return sorted_res
+
 
 
 
