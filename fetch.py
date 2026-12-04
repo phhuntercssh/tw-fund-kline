@@ -435,10 +435,11 @@ def save_progress(merged_all, benchmarks_data):
     output = {
         "updated_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S CST"),
         "funds": {name: dict(sorted(merged_all[name].items())) for name in FUNDS},
-        "benchmarks": benchmarks_data
+        "benchmarks": {name: dict(sorted(benchmarks_data.get(name, {}).items())) for name in BENCHMARKS}
     }
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
+
 
 
 def main():
