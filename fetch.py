@@ -172,7 +172,7 @@ def query_sitca_single_day(session, url, hidden_fields, corp_id, target_dt, code
 
 
 def find_missing_gaps(corp_funds_map):
-    """掃描現有資料中所有斷層空洞與最新交易日缺口，優先排入補齊"""
+    """掃描現有資料中真正的斷層空洞與最新交易日缺口，自動略過週末與國定連假"""
     yesterday_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date() - datetime.timedelta(days=1)
     gaps = []
     for f_name, records in corp_funds_map.items():
@@ -186,13 +186,15 @@ def find_missing_gaps(corp_funds_map):
         for i in range(1, len(dates)):
             d1 = datetime.date.fromisoformat(dates[i - 1])
             d2 = datetime.date.fromisoformat(dates[i])
-            if (d2 - d1).days >= 2:
+            # 連續超過 5 天無淨值才視為真正的漏抓斷層（避免把週末與 3~4 天國定連假當成空洞重複查詢）
+            if (d2 - d1).days >= 6:
                 gaps.append((d1 + datetime.timedelta(days=1), d2 - datetime.timedelta(days=1)))
     gaps.sort(reverse=True)
     return gaps
 
 
-def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=5):
+
+def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
     """優先修補中間斷層空洞與最新淨值，空洞修補完後自動接續往 2010 年推進"""
     try:
         url, hidden_fields = init_sitca_session(session)
@@ -473,7 +475,7 @@ def main():
 
     for corp_id, corp_funds_map in corps.items():
         print(f"Processing SITCA corp {corp_id}...", flush=True)
-        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=5)
+        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120)
         save_progress(merged_all, benchmarks_out)
         print(f"  -> 已即時保存 {corp_id} 進度至 data.json", flush=True)
 
