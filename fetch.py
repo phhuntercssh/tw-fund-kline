@@ -210,24 +210,29 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
         if queried_count >= max_trading_days:
             break
         print(f"    [修補空洞] {corp_id} 補齊 {gap_start} ~ {gap_end}...", flush=True)
-        cursor = gap_end
-        while cursor >= gap_start and queried_count < max_trading_days:
-            if cursor.weekday() >= 5:
-                cursor -= datetime.timedelta(days=1)
+        cursor_dt = gap_end
+        while cursor_dt >= gap_start and queried_count < max_trading_days:
+            if cursor_dt.weekday() >= 5:
+                cursor_dt -= datetime.timedelta(days=1)
                 continue
             found_navs, hidden_fields = query_sitca_single_day(
-                session, url, hidden_fields, corp_id, cursor, code_to_name
+                session, url, hidden_fields, corp_id, cursor_dt, code_to_name
             )
             queried_count += 1
+            if queried_count % 15 == 0:
+                try:
+                    url, hidden_fields = init_sitca_session(session)
+                except Exception:
+                    pass
             if found_navs:
                 hit_days += 1
                 for f_name, (d_iso, val) in found_navs.items():
                     corp_funds_map[f_name][d_iso] = val
                 if hit_days % 10 == 1:
                     sample_str = ", ".join(f"{k}={v}" for k, v in found_navs.items())
-                    print(f"      -> [{cursor}] 命中 ({sample_str})", flush=True)
-            cursor -= datetime.timedelta(days=1)
-            time.sleep(0.25)
+                    print(f"      -> [{cursor_dt}] 命中 ({sample_str})", flush=True)
+            cursor_dt -= datetime.timedelta(days=1)
+            time.sleep(0.2)
 
     target_start = datetime.date.fromisoformat(START_DATE)
     earliest_dates = [
@@ -235,7 +240,6 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
         for records in corp_funds_map.values()
     ]
     cursor_dt = datetime.date.fromisoformat(max(earliest_dates)) - datetime.timedelta(days=1)
-    empty_streak = 0
 
     while cursor_dt >= target_start and queried_count < max_trading_days:
         if cursor_dt.weekday() >= 5:
@@ -245,17 +249,22 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
             session, url, hidden_fields, corp_id, cursor_dt, code_to_name
         )
         queried_count += 1
+        if queried_count % 15 == 0:
+            try:
+                url, hidden_fields = init_sitca_session(session)
+            except Exception:
+                pass
         if found_navs:
             hit_days += 1
             for f_name, (d_iso, val) in found_navs.items():
                 corp_funds_map[f_name][d_iso] = val
             if hit_days % 10 == 1:
                 sample_str = ", ".join(f"{k}={v}" for k, v in found_navs.items())
-                print(f"      -> [{cursor}] 命中 ({sample_str})", flush=True)
-        cursor -= datetime.timedelta(days=1)
-        time.sleep(0.15)
-
+                print(f"      -> [{cursor_dt}] 命中 ({sample_str})", flush=True)
+        cursor_dt -= datetime.timedelta(days=1)
+        time.sleep(0.2)
     print(f"    -> {corp_id} 本輪查詢 {queried_count} 個平日，成功補齊 {hit_days} 個交易日", flush=True)
+
     
 
 def fetch_twse_openapi_latest(session, stock_no):
