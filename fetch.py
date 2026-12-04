@@ -245,27 +245,49 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
         queried_count += 1
         if found_navs:
             hit_days += 1
-            empty_streak = 0
             for f_name, (d_iso, val) in found_navs.items():
                 corp_funds_map[f_name][d_iso] = val
             if hit_days % 10 == 1:
                 sample_str = ", ".join(f"{k}={v}" for k, v in found_navs.items())
-                print(f"      -> [{cursor_dt}] 命中 ({sample_str})", flush=True)
-        else:
-            empty_streak += 1
-            if empty_streak >= 25:
-                print(f"    -> 連續 25 個平日無淨值，停止回補。", flush=True)
-                break
-        cursor_dt -= datetime.timedelta(days=1)
-        time.sleep(0.25)
+                print(f"      -> [{cursor}] 命中 ({sample_str})", flush=True)
+        cursor -= datetime.timedelta(days=1)
+        time.sleep(0.15)
 
     print(f"    -> {corp_id} 本輪查詢 {queried_count} 個平日，成功補齊 {hit_days} 個交易日", flush=True)
+    
+
+def fetch_twse_openapi_latest(session, stock_no):
+    """透過證交所 OpenAPI 抓取最新一個交易日的個股/ETF收盤價（對海外 IP 最穩定）"""
+    host = "https://openapi." + "twse.com.tw"
+    url = build_url(host, ["v1", "exchangeReport", "STOCK_DAY_ALL"])
+    try:
+        resp = session.get(url, headers=HEADERS, timeout=20)
+        if resp.status_code == 200:
+            items = resp.json()
+            for item in items:
+                if str(item.get("Code", "")).strip() == stock_no:
+                    close_str = str(item.get("ClosingPrice", "")).replace(",", "").strip()
+                    roc_date = str(item.get("Date", "")).strip()
+                    if close_str and close_str != "--" and len(roc_date) == 7:
+                        y_ad = int(roc_date[:3]) + 1911
+                        m_ad = int(roc_date[3:5])
+                        d_ad = int(roc_date[5:7])
+                        d_iso = f"{y_ad:04d}-{m_ad:02d}-{d_ad:02d}"
+                        val = float(close_str)
+                        if val > 0 and d_iso >= START_DATE:
+                            return {d_iso: round(val, 2)}
+    except Exception as e:
+        print(f"    [TWSE OpenAPI異常 {stock_no}] {e}", flush=True)
+    return {}
+
+
 def fetch_twse_stock_month(session, stock_no, year, month):
     """向證交所 (TWSE) 與 FinMind 台灣股市 API 補齊指定年月個股/ETF收盤價"""
     parsed = {}
 
+    twse_host = "https://www." + "twse.com.tw"
     url = build_url(
-        "https://twse.com.tw",
+        twse_host,
         ["exchangeReport", "STOCK_DAY"],
         f"response=json&date={year}{month:02d}01&stockNo={stock_no}"
     )
@@ -299,10 +321,12 @@ def fetch_twse_stock_month(session, stock_no, year, month):
         pass
 
     if not parsed:
+        fm_host = "https://api." + "finmindtrade.com"
+        end_str = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d")
         fm_url = build_url(
-            "https://finmindtrade.com",
+            fm_host,
             ["api", "v4", "data"],
-            f"dataset=TaiwanStockPrice&data_id={stock_no}&start_date={year}-{month:02d}-01"
+            f"dataset=TaiwanStockPrice&data_id={stock_no}&start_date={year}-{month:02d}-01&end_date={end_str}"
         )
         try:
             r_fm = session.get(fm_url, headers=HEADERS, timeout=15)
@@ -313,14 +337,13 @@ def fetch_twse_stock_month(session, stock_no, year, month):
                     val = float(row.get("close", 0))
                     if len(d_iso) == 10 and val > 0 and d_iso >= START_DATE:
                         parsed[d_iso] = round(val, 2)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"    [FinMind異常 {stock_no}] {e}", flush=True)
 
     return parsed
 
-
 def fetch_benchmark_history(session, ticker, existing_dict=None):
-    """抓取基準指數/ETF完整歷史，並額外透過 period='5d' 與 TWSE 官方 API 補齊最新交易日"""
+    """抓取基準指數/ETF完整歷史，並透過四重備援機制補齊最新交易日"""
     result = dict(existing_dict) if existing_dict else {}
     try:
         df = yf.download(ticker, start=START_DATE, progress=False, auto_adjust=True)
@@ -334,7 +357,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                     if date_str >= START_DATE:
                         result[date_str] = round(float(val), 2)
 
-        df_recent = yf.download(ticker, period="5d", progress=False, auto_adjust=True)
+        df_recent = yf.download(ticker, period="1mo", progress=False, auto_adjust=True)
         if df_recent is not None and not df_recent.empty:
             recent_close = df_recent["Close"]
             if hasattr(recent_close, "columns"):
@@ -355,10 +378,19 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                     result.update(twse_data)
                 time.sleep(0.3)
 
+            latest_openapi = fetch_twse_openapi_latest(session, stock_no)
+            if latest_openapi:
+                result.update(latest_openapi)
+
     except Exception as e:
         print(f"    [基準指標異常 {ticker}] {e}", flush=True)
 
-    return dict(sorted(result.items()))
+    sorted_res = dict(sorted(result.items()))
+    if sorted_res:
+        last_k = list(sorted_res.keys())[-1]
+        print(f"  -> {ticker} 最新資料日期: {last_k} = {sorted_res[last_k]}", flush=True)
+    return sorted_res
+
 
 
 def clean_and_validate_fund_navs(merged_all, benchmarks_data):
