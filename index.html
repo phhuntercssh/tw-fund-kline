@@ -240,6 +240,21 @@
     </div>
     <div id="ratio-chart" class="chart-box"></div>
   </div>
+
+<!-- AI 量化籌碼與資產配置建議面板 -->
+<div id="ai-strategy-panel" style="background: #131722; border: 1px solid #2a2e39; border-left: 4px solid #2962ff; border-radius: 6px; padding: 14px 18px; margin: 12px 0; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #2a2e39; padding-bottom: 8px;">
+    <span style="font-weight: 700; font-size: 15px; color: #4dabf7;">
+      🤖 AI 量化籌碼與動態配置建議（基金 / 00935 / 00865B / 定存）
+    </span>
+    <span id="ai-panel-time" style="font-size: 12px; color: #787b86;">讀取中...</span>
+  </div>
+  <div id="ai-panel-content" style="font-size: 13.5px; line-height: 1.65; white-space: pre-line; color: #e0e3eb;">
+    正在載入最新 Z-Score、期貨未平倉與融資水位分析...
+  </div>
+</div>  
+
+
   
 <script>
 let rawData = null;
@@ -318,6 +333,24 @@ const Z2_SIGNAL_FUNDS = [
   }
 ];
 
+
+  (function loadAICommentary() {
+    fetch('./commentary.json?t=' + Date.now())
+      .then(res => {
+        if (!res.ok) throw new Error('尚未產生 commentary.json');
+        return res.json();
+      })
+      .then(data => {
+        document.getElementById('ai-panel-time').textContent = `資料基準日：${data.market_date || '--'} ｜ 更新：${data.updated_at || '--'}`;
+        document.getElementById('ai-panel-content').textContent = data.commentary;
+      })
+      .catch(() => {
+        document.getElementById('ai-panel-time').textContent = '等待排程更新';
+        document.getElementById('ai-panel-content').textContent = '目前尚未生成 AI 評論，請確認 GitHub Secrets 已設定 GEMINI_API_KEY 並執行一次 workflow。';
+      });
+  })();
+
+  
 function getBenchmarkMap(keyType) {
   if (!rawData || !rawData.benchmarks) return {};
   const b = rawData.benchmarks;
