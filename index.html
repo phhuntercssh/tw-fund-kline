@@ -127,6 +127,65 @@
       height: 280px;
       position: relative;
     }
+
+
+    .ai-nav-btn {
+      width: 100%;
+      padding: 9px 6px;
+      background: #1e222d;
+      color: #b2b5be;
+      border: 1px solid #363a45;
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ai-nav-btn:hover {
+      background: #2a2e39;
+      color: #ffffff;
+      border-color: #4dabf7;
+    }
+    .ai-nav-btn.active {
+      background: #2962ff;
+      color: #ffffff;
+      border-color: #4dabf7;
+      box-shadow: 0 2px 8px rgba(41, 98, 255, 0.35);
+    }
+    .ai-metric-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .ai-metric-card {
+      background: #1e222d;
+      border: 1px solid #2a2e39;
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .ai-metric-label { font-size: 12px; color: #868993; margin-bottom: 4px; }
+    .ai-metric-val { font-size: 15px; font-weight: 700; color: #ffd54f; }
+    .alloc-btn {
+      background: #2a2e39;
+      color: #fff;
+      border: 1px solid #485c7b;
+      border-radius: 4px;
+      padding: 3px 10px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .alloc-btn:hover { background: #2962ff; }
+    .alloc-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    @media (max-width: 768px) {
+      #ai-tab-bar { grid-template-columns: repeat(2, 1fr) !important; }
+      .ai-metric-grid { grid-template-columns: repeat(2, 1fr) !important; }
+    }    
+
+    
   </style>
 </head>
 <body>
@@ -241,19 +300,35 @@
     <div id="ratio-chart" class="chart-box"></div>
   </div>
 
-<!-- AI 量化籌碼與資產配置建議面板 -->
-<div id="ai-strategy-panel" style="background: #131722; border: 1px solid #2a2e39; border-left: 4px solid #2962ff; border-radius: 6px; padding: 14px 18px; margin: 12px 0; color: #d1d4dc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #2a2e39; padding-bottom: 8px;">
-    <span style="font-weight: 700; font-size: 15px; color: #4dabf7;">
-      🤖 AI 量化籌碼與動態配置建議（基金 / 00935 / 00865B / 定存）
-    </span>
-    <span id="ai-panel-time" style="font-size: 12px; color: #787b86;">讀取中...</span>
-  </div>
-  <div id="ai-panel-content" style="font-size: 13.5px; line-height: 1.65; white-space: pre-line; color: #e0e3eb;">
-    正在載入最新 Z-Score、期貨未平倉與融資水位分析...
-  </div>
-</div>  
 
+
+  <!-- 附圖 4（最下方）：AI 量化決策與 6 大功能按鈕列 -->
+  <div class="chart-card" id="ai-strategy-panel" style="border-left: 4px solid #2962ff;">
+    <div class="chart-header">
+      <div class="chart-title" style="color: #4dabf7;">
+        🤖 AI 量化策略控制台（點擊下方功能鍵切換檢視）
+      </div>
+      <div class="legend-group">
+        <span id="ai-panel-time" style="font-size: 12px; color: #ffd54f;">讀取中...</span>
+      </div>
+    </div>
+
+    <!-- 單行橫向滿寬度 6 顆按鈕列 -->
+    <div id="ai-tab-bar" style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 10px 14px 4px 14px; width: 100%; box-sizing: border-box;">
+      <button type="button" class="ai-nav-btn active" data-tab="tab1">1. 籌碼與位階</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab2">2. 多尺度 Z-Score</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab3">3. 劇本機率</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab4">4. 配置變動</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab5">5. 3-3-4 建倉/停損</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab6">6. 其他建言/指標</button>
+    </div>
+
+    <!-- 內容顯示視窗 -->
+    <div id="ai-tab-body" style="padding: 12px 16px 16px 16px; font-size: 13.5px; color: #e0e3eb; min-height: 120px;">
+      正在載入結構化量化數據...
+    </div>
+  </div>
+  
 
   
 <script>
@@ -334,21 +409,249 @@ const Z2_SIGNAL_FUNDS = [
 ];
 
 
-  (function loadAICommentary() {
-    fetch('./commentary.json?t=' + Date.now())
-      .then(res => {
-        if (!res.ok) throw new Error('尚未產生 commentary.json');
-        return res.json();
-      })
-      .then(data => {
-        document.getElementById('ai-panel-time').textContent = `資料基準日：${data.market_date || '--'} ｜ 更新：${data.updated_at || '--'}`;
-        document.getElementById('ai-panel-content').textContent = data.commentary;
-      })
-      .catch(() => {
-        document.getElementById('ai-panel-time').textContent = '等待排程更新';
-        document.getElementById('ai-panel-content').textContent = '目前尚未生成 AI 評論，請確認 GitHub Secrets 已設定 GEMINI_API_KEY 並執行一次 workflow。';
+
+
+
+    (function initAIStrategyDashboard() {
+      let currentTab = 'tab1';
+      let aiStruct = null;
+      // 四大資產即時調整狀態（總和嚴格鎖定 100%）
+      let allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+      let aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+
+      const tabBtns = document.querySelectorAll('.ai-nav-btn');
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          tabBtns.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentTab = btn.getAttribute('data-tab');
+          renderTabContent();
+        });
       });
-  })();
+
+      // 四按鈕限制增減邏輯（總和恆等於 100%，單項介於 0% ~ 100%）
+      window.adjustAlloc = function(targetKey, delta) {
+        const currentVal = allocState[targetKey];
+        if (delta > 0 && currentVal >= 100) return;
+        if (delta < 0 && currentVal <= 0) return;
+
+        // 尋找可吸收反向變動的緩衝池順序（優先動用 00865B -> 定存 -> 00935 -> 主動基金）
+        const priorityPool = ['bond_00865B', 'cash', 'etf_00935', 'fund'].filter(k => k !== targetKey);
+        let remaining = delta;
+
+        if (delta > 0) {
+          // 增加 targetKey，需從其他項目扣除
+          for (const k of priorityPool) {
+            const canTake = Math.min(allocState[k], remaining);
+            allocState[k] -= canTake;
+            allocState[targetKey] += canTake;
+            remaining -= canTake;
+            if (remaining === 0) break;
+          }
+        } else {
+          // 減少 targetKey，將釋出資金優先補回 00865B
+          const giveBack = Math.min(currentVal, Math.abs(delta));
+          allocState[targetKey] -= giveBack;
+          allocState['bond_00865B'] += giveBack;
+        }
+        renderTabContent();
+      };
+
+      window.resetAlloc = function(mode) {
+        if (mode === 'ai') {
+          allocState = { ...aiRecommendedAlloc };
+        } else {
+          allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+        }
+        renderTabContent();
+      };
+
+      function renderTabContent() {
+        const bodyEl = document.getElementById('ai-tab-body');
+        if (!aiStruct) return;
+
+        // 1. 籌碼與位階
+        if (currentTab === 'tab1') {
+          const c = aiStruct['1_chips'] || {};
+          bodyEl.innerHTML = `
+            <div style="margin-bottom:8px; color:#e0e3eb;">📌 <strong>籌碼總評：</strong>${c.summary || '--'}</div>
+            <div class="ai-metric-grid">
+              <div class="ai-metric-card"><div class="ai-metric-label">外資台指期淨未平倉</div><div class="ai-metric-val">${c.foreign_oi || '--'}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">投信台指期淨未平倉</div><div class="ai-metric-val" style="color:#4dabf7;">${c.trust_oi || '--'}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">大盤融資餘額與增減</div><div class="ai-metric-val" style="color:#ff8a65;">${c.margin || '--'}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">120日宏觀位階百分位</div><div class="ai-metric-val" style="color:#00e676;">${c.rank_120d || '--'}</div></div>
+            </div>`;
+        }
+
+        // 2. 多尺度 Z-Score（簡易畫風能量柱狀圖）
+        else if (currentTab === 'tab2') {
+          const z = aiStruct['2_zscore'] || {};
+          const items = [
+            { label: '15日 短線雷達', val: Number(z.z15_avg || 0) },
+            { label: '40日 波段主軸', val: Number(z.z40_avg || 0) },
+            { label: '60日 季線趨勢', val: Number(z.z60_avg || 0) }
+          ];
+          const barsHtml = items.map(it => {
+            const clamped = Math.max(-2.5, Math.min(2.5, it.val));
+            const pct = (Math.abs(clamped) / 2.5) * 50; // 最大佔半邊 50%
+            const isPos = clamped >= 0;
+            const barColor = isPos ? '#00e676' : '#ff5252';
+            const leftPos = isPos ? '50%' : `${50 - pct}%`;
+            return `
+              <div style="display:flex; align-items:center; gap:12px; margin:10px 0;">
+                <div style="width:110px; font-size:12.5px; color:#b2b5be;">${it.label}</div>
+                <div style="flex:1; height:18px; background:#1e222d; border-radius:9px; position:relative; border:1px solid #2a2e39;">
+                  <div style="position:absolute; left:50%; top:0; bottom:0; width:2px; background:#ffd54f; z-index:2;" title="0 軸基準線"></div>
+                  <div style="position:absolute; left:${leftPos}; width:${pct}%; top:2px; bottom:2px; background:${barColor}; border-radius:6px;"></div>
+                </div>
+                <div style="width:60px; text-align:right; font-weight:bold; color:${barColor};">${it.val > 0 ? '+' + it.val.toFixed(2) : it.val.toFixed(2)}</div>
+              </div>`;
+          }).join('');
+
+          bodyEl.innerHTML = `
+            <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+              <span>📊 <strong>結構判讀：</strong>${z.summary || '--'}</span>
+              <span style="background:#2962ff33; color:#4dabf7; padding:2px 8px; border-radius:4px; font-size:12px;">狀態：${z.status || '--'}</span>
+            </div>
+            <div style="background:#131722; padding:8px 14px; border-radius:6px; border:1px solid #2a2e39;">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:#787b86; padding:0 60px 0 110px;">
+                <span>-2.5 (超賣)</span><span>0.0 軸</span><span>+2.5 (超買)</span>
+              </div>
+              ${barsHtml}
+            </div>`;
+        }
+
+        // 3. 劇本機率（由高到低排序 + 橫向進度條）
+        else if (currentTab === 'tab3') {
+          const list = [...(aiStruct['3_scenarios'] || [])].sort((a, b) => (b.prob || 0) - (a.prob || 0));
+          const colors = ['#00e676', '#4dabf7', '#ff5252'];
+          const rowsHtml = list.map((sc, idx) => {
+            const c = colors[idx % colors.length];
+            return `
+              <div style="margin-bottom:10px; background:#1e222d; padding:10px 12px; border-radius:6px; border-left:3px solid ${c};">
+                <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                  <span style="font-weight:bold; color:#fff;">#${idx + 1} ${sc.name}</span>
+                  <span style="font-weight:bold; color:${c}; font-size:15px;">${sc.prob}%</span>
+                </div>
+                <div style="width:100%; height:8px; background:#131722; border-radius:4px; overflow:hidden; margin-bottom:6px;">
+                  <div style="width:${sc.prob}%; height:100%; background:${c};"></div>
+                </div>
+                <div style="font-size:12px; color:#9db2bf;">${sc.desc}</div>
+              </div>`;
+          }).join('');
+          bodyEl.innerHTML = rowsHtml;
+        }
+
+        // 4. 配置變動（四按鈕限制增減，總和鎖定 100%）
+        else if (currentTab === 'tab4') {
+          const al = aiStruct['4_allocation'] || {};
+          const assets = [
+            { key: 'fund', name: `主動式基金 (${al.top_fund || '優選'})`, color: '#ff9100' },
+            { key: 'etf_00935', name: '00935 科技ETF', color: '#00bcd4' },
+            { key: 'bond_00865B', name: '00865B 美國短債', color: '#d500f9' },
+            { key: 'cash', name: '台幣定存 (安全氣囊)', color: '#00e676' }
+          ];  
+          const total = allocState.fund + allocState.etf_00935 + allocState.bond_00865B + allocState.cash;
+          const cardsHtml = assets.map(a => {
+            const v = allocState[a.key];
+            const diff = v - 25;
+            const diffStr = diff === 0 ? '基準 0%' : (diff > 0 ? `+${diff}%` : `${diff}%`);
+            return `
+              <div class="ai-metric-card" style="border-top:3px solid ${a.color}; text-align:center;">
+                <div class="ai-metric-label" style="color:#e0e3eb; font-weight:600;">${a.name}</div>
+                <div style="font-size:22px; font-weight:800; color:${a.color}; margin:6px 0;">${v}%</div>
+                <div style="font-size:11.5px; color:#868993; margin-bottom:8px;">較25%基準：${diffStr}</div>
+                <div style="display:flex; justify-content:center; gap:8px;">
+                  <button type="button" class="alloc-btn" onclick="adjustAlloc('${a.key}', -5)" ${v <= 0 ? 'disabled' : ''}>-5%</button>
+                  <button type="button" class="alloc-btn" onclick="adjustAlloc('${a.key}', 5)" ${v >= 100 ? 'disabled' : ''}>+5%</button>
+                </div>
+              </div>`;
+          }).join('');
+
+          bodyEl.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+              <span>⚖️ <strong>AI 配置邏輯：</strong>${al.reason || '--'}</span>
+              <div>
+                <span style="font-size:12px; color:#ffd54f; margin-right:8px;">總水位：${total}%</span>
+                <button type="button" class="alloc-btn" style="font-size:12px;" onclick="resetAlloc('ai')">套用 AI 建議</button>
+                <button type="button" class="alloc-btn" style="font-size:12px;" onclick="resetAlloc('base')">重設 25% 均等</button>
+              </div>
+            </div>
+            <div class="ai-metric-grid">${cardsHtml}</div>`;
+        }
+
+        // 5. 3-3-4 分批建倉與停損（簡易畫風階梯軌跡圖）
+        else if (currentTab === 'tab5') {
+          const ex = aiStruct['5_execution'] || {};
+          const curStage = Number(ex.current_stage || 1);
+          const stages = ex.stages || [];
+          const stepsHtml = stages.map((st, idx) => {
+            const active = (idx + 1) <= curStage;
+            const borderC = active ? '#00e676' : '#363a45';
+            const badgeBg = active ? '#00e676' : '#2a2e39';
+            const badgeColor = active ? '#000' : '#868993';
+            return `
+              <div style="flex:1; background:#1e222d; border:1px solid ${borderC}; border-radius:6px; padding:10px; position:relative;">
+                <span style="background:${badgeBg}; color:${badgeColor}; font-size:11px; font-weight:bold; padding:2px 7px; border-radius:4px;">
+                  ${active ? '● 啟動中：' : '○ 待觸發：'}${st.step}
+                </span>
+                <div style="font-weight:bold; color:#ffd54f; margin:6px 0 4px 0; font-size:13px;">📍 預估位置：${st.est_level}</div>
+                <div style="font-size:12px; color:#b2b5be;">條件：${st.trigger}</div>
+              </div>`;
+          }).join('');
+
+          bodyEl.innerHTML = `
+            <div style="margin-bottom:10px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <span>🎯 <strong>目前執行指令：</strong><span style="color:#00e676; font-weight:bold;">${ex.action_type || '--'}</span></span>
+              <span style="background:#ff525222; border:1px solid #ff5252; color:#ff8a80; padding:2px 10px; border-radius:4px; font-size:12px;">
+                🛑 停損熔斷門檻：${ex.stop_loss || '--'}
+              </span>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">${stepsHtml}</div>`;
+        }
+
+        // 6. 其他建言或指標
+        else if (currentTab === 'tab6') {
+          const advList = aiStruct['6_advice'] || [];
+          const lis = advList.map(item => `<li style="margin-bottom:8px; line-height:1.6;">💡 ${item}</li>`).join('');
+          bodyEl.innerHTML = `<ul style="margin:4px 0; padding-left:20px; color:#e0e3eb;">${lis}</ul>`;
+        }
+      }
+
+      fetch('./commentary.json?t=' + Date.now())
+        .then(res => {
+          if (!res.ok) throw new Error('尚未產生 commentary.json');
+          return res.json();
+        })
+        .then(data => {
+          document.getElementById('ai-panel-time').textContent =
+            `基準日：${data.market_date || '--'} ｜ 更新：${data.updated_at || '--'}`;
+
+          if (data.structured) {
+            aiStruct = data.structured;
+            const al = aiStruct['4_allocation'] || {};
+            aiRecommendedAlloc = {
+              fund: Number(al.fund ?? 25),
+              etf_00935: Number(al.etf_00935 ?? 25),
+              bond_00865B: Number(al.bond_00865B ?? 25),
+              cash: Number(al.cash ?? 25)
+            };
+            allocState = { ...aiRecommendedAlloc };
+            renderTabContent();
+          } else {
+            // 相容舊版純文字 commentary.json
+            document.getElementById('ai-tab-body').innerHTML =
+              (data.commentary || '').replace(/\n/g, '<br>');
+          }
+        })
+        .catch(() => {
+          document.getElementById('ai-panel-time').textContent = '等待排程更新';
+          document.getElementById('ai-tab-body').textContent =
+            '尚未讀取到結構化 AI 策略資料，請先執行一次 GitHub Actions 更新 commentary.json。';
+        });
+    })();
+
+  
 
   
 function getBenchmarkMap(keyType) {
