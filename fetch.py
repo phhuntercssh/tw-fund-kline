@@ -489,37 +489,47 @@ def fetch_derivatives_and_margin(session, days=20):
                 })
     except Exception as e:
         print(f"⚠️ 期貨籌碼抓取異常: {e}", flush=True)
+        
 
-    # 2. 大盤融資融券餘額 (TAIEX)
+    # 2. 大盤融資融券餘額（直接抓證交所官方 OpenAPI MI_MARGN，最精準且免代號）
     try:
-        r_mar = session.get(fm_url, params={
-            "dataset": "TaiwanStockMarginPurchaseShortSale",
-            "data_id": "TAIEX",
-            "start_date": start_str,
-            "end_date": end_str
-        }, headers=HEADERS, timeout=15)
+        twse_margin_url = build_url("https://openapi." + "twse.com.tw", ["v1", "exchangeReport", "MI_MARGN"])
+        r_mar = session.get(twse_margin_url, headers=HEADERS, timeout=15)
         if r_mar.status_code == 200:
-            all_rows = r_mar.json().get("data", [])[-60:]
-            if all_rows:
-                m_vals = [round(float(r.get("MarginPurchaseTodayBalance", 0)) / 1e8, 2) for r in all_rows]
-                result["margin_60d_summary"] = {
-                    "margin_60d_high_bil": max(m_vals),
-                    "margin_60d_low_bil": min(m_vals),
-                    "margin_from_60d_high_chg_bil": round(m_vals[-1] - max(m_vals), 2)
-                }
-            rows = all_rows[-days:]
-            for i, row in enumerate(rows):
-                m_bal = round(float(row.get("MarginPurchaseTodayBalance", 0)) / 1e8, 2)
-                prev_bal = round(float(rows[i - 1].get("MarginPurchaseTodayBalance", 0)) / 1e8, 2) if i > 0 else m_bal
-                s_bal = int(row.get("ShortSaleTodayBalance", 0))
-                result["margin_twse_20d"].append({
-                    "date": row.get("date"),
-                    "margin_bil": m_bal,
-                    "margin_chg_bil": round(m_bal - prev_bal, 2) if i > 0 else 0.0,
-                    "short_shares": s_bal
-                })
+            mar_json = r_mar.json()
+            # 尋找大盤總計列（通常為最後一筆或包含「融資金額」/「總計」）
+            total_row = None
+            if isinstance(mar_json, list) and mar_json:
+                for item in mar_json:
+                    item_str = str(item)
+                    if "融資金額" in item_str or "總計" in item_str or "合計" in item_str:
+                        total_row = item
+                if not total_row:
+                    total_row = mar_json[-1]
+
+            if total_row:
+                # 證交所 MI_MARGN 融資金額單位為「仟元」，除以 100,000 即為「億元」
+                raw_bal = str(total_row.get("融資今日餘額", total_row.get("MarginPurchaseTodayBalance", "0"))).replace(",", "").strip()
+                raw_prev = str(total_row.get("融資前日餘額", total_row.get("MarginPurchasePreviousDayBalance", "0"))).replace(",", "").strip()
+                raw_short = str(total_row.get("融券今日餘額", total_row.get("ShortSaleTodayBalance", "0"))).replace(",", "").strip()
+
+                if raw_bal.replace(".", "").isdigit():
+                    m_bal_bil = round(float(raw_bal) / 100000.0, 2)
+                    m_prev_bil = round(float(raw_prev) / 100000.0, 2) if raw_prev.replace(".", "").isdigit() else m_bal_bil
+                    m_chg_bil = round(m_bal_bil - m_prev_bil, 2)
+                    result["margin_twse_latest"] = {
+                        "margin_bil": m_bal_bil,
+                        "margin_chg_bil": m_chg_bil,
+                        "short_shares": int(float(raw_short)) if raw_short.replace(".", "").isdigit() else 0
+                    }
+                    result["margin_60d_summary"] = {
+                        "latest_margin_bil": m_bal_bil,
+                        "daily_chg_bil": m_chg_bil
+                    }
+                    print(f"  -> 大盤融資餘額: {m_bal_bil} 億元 (單日增減: {m_chg_bil:+.2f} 億)", flush=True)
     except Exception as e:
-        print(f"⚠️ 融資融券抓取異常: {e}", flush=True)
+        print(f"⚠️ 證交所大盤融資抓取異常: {e}", flush=True)
+
 
     return result
 
