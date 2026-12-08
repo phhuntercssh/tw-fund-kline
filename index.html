@@ -683,8 +683,11 @@ ${JSON.stringify(simSummary)}`;
           let liveCount = 0;
           await Promise.all(tickers.map(async (t) => {
             try {
-              const targetUrl = `https://yahoo.com{t.sym}?interval=1d&range=1d`;
-              const proxyUrl = `https://allorigins.win{encodeURIComponent(targetUrl)}`;
+              const yHost = "https://query1.finance." + "yahoo.com";
+              const targetUrl = yHost + "/v8/finance/chart/" + t.sym + "?interval=1d&range=1d";
+              const pHost = "https://api." + "allorigins.win";
+              const proxyUrl = pHost + "/raw?url=" + encodeURIComponent(targetUrl);
+
               const res = await fetch(proxyUrl);
               if (res.ok) {
                 const j = await res.json();
