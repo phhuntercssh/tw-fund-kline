@@ -409,8 +409,120 @@ const Z2_SIGNAL_FUNDS = [
     downColor: '#00e5ff'
   }
 ];
+  
+const endpoint = "https://googleapis.com" + encodeURIComponent(apiKey);
 
+      window.setGeminiKey = function() {
+        const cur = localStorage.getItem('user_gemini_api_key') || '';
+        const input = prompt('請輸入您的 Gemini API Key（僅儲存在本機瀏覽器，絕不會上傳至 GitHub）：', cur);
+        if (input !== null) {
+          localStorage.setItem('user_gemini_api_key', input.trim());
+          renderTabContent();
+        }
+      };
 
+      window.runIntradaySimulation = async function() {
+        const apiKey = localStorage.getItem('user_gemini_api_key');
+        if (!apiKey) {
+          alert('請先點擊右上角「設定本機 API Key」貼上您的 Gemini API Key！');
+          return;
+        }
+        const resBox = document.getElementById('sim-result-box');
+        const btn = document.getElementById('btn-run-sim');
+        resBox.style.display = 'block';
+        resBox.innerHTML = '⏳ 正在讀取歷史淨值重算預估 Z-Score，並連線 Gemini 生成盤中策略...';
+        btn.disabled = true;
+
+        try {
+          // 1. 讀取 data.json 與 latest.json 取得最新歷史基準
+          const [dataRes, latestRes] = await Promise.all([
+            fetch('./data.json?t=' + Date.now()).then(r => r.json()),
+            fetch('./latest.json?t=' + Date.now()).then(r => r.json()).catch(() => ({}))
+          ]);
+
+          const bData = dataRes.benchmarks || {};
+          const fData = dataRes.funds || {};
+          const getLast = (obj) => { const ks = Object.keys(obj).sort(); return ks.length ? obj[ks[ks.length - 1]] : null; };
+
+          const prevTwii = getLast(bData['加權指數'] || {});
+          const prev2330 = getLast(bData['台積電(2330)'] || {});
+          const prev00935 = getLast(bData['00935'] || {});
+          const prev00865b = getLast(bData['00865B'] || {});
+
+          const curTwii = parseFloat(document.getElementById('sim-twii').value) || prevTwii;
+          const cur2330 = parseFloat(document.getElementById('sim-2330').value) || prev2330;
+          const cur00935 = parseFloat(document.getElementById('sim-00935').value) || prev00935;
+          const cur00865b = parseFloat(document.getElementById('sim-00865b').value) || prev00865b;
+          const userNote = document.getElementById('sim-note').value.trim();
+
+          // 計算今日即時漲跌幅，推估主動基金今日預估淨值（假設主動基金波動約為 00935 與大盤均值的 0.85 倍）
+          const chg00935 = (cur00935 - prev00935) / prev00935;
+          const chgTwii = (curTwii - prevTwii) / prevTwii;
+          const estFundChg = ((chg00935 + chgTwii) / 2) * 0.85;
+
+          // 本地計算滾動 Z-Score 輔助函式
+          const calcSimZ = (arr, win) => {
+            if (arr.length < win) return null;
+            const sl = arr.slice(-win);
+            const mean = sl.reduce((a, b) => a + b, 0) / win;
+            const std = Math.sqrt(sl.reduce((a, b) => a + (b - mean) ** 2, 0) / win);
+            return std > 1e-9 ? Number(((sl[sl.length - 1] - mean) / std).toFixed(2)) : 0;
+          };
+
+          // 推算「00935 ÷ 00865B」與「野村優質 ÷ 00935」的今日預估 Z-Score
+          const dates935 = Object.keys(bData['00935'] || {}).sort();
+          const ratio935_865 = dates935.map(d => (bData['00935'][d] / (bData['00865B'][d] || 1)));
+          ratio935_865.push(cur00935 / cur00865b);
+
+          const fundSample = fData['野村優質(累積)'] || {};
+          const fDates = Object.keys(fundSample).sort();
+          const ratioFund_935 = fDates.map(d => (fundSample[d] / (bData['00935'][d] || 1)));
+          const estFundNav = fundSample[fDates[fDates.length - 1]] * (1 + estFundChg);
+          ratioFund_935.push(estFundNav / cur00935);
+
+          const simSummary = {
+            "盤中輸入報價": {
+              "加權指數": `${curTwii} (${(chgTwii * 100).toFixed(2)}%)`,
+              "台積電": `${cur2330} (${(((cur2330 - prev2330) / prev2330) * 100).toFixed(2)}%)`,
+              "00935": `${cur00935} (${(chg00935 * 100).toFixed(2)}%)`,
+              "00865B": `${cur00865b} (${(((cur00865b - prev00865b) / prev00865b) * 100).toFixed(2)}%)`
+            },
+            "今日預估ZScore變化": {
+              "00935_vs_00865B_預估15日Z": calcSimZ(ratio935_865, 15),
+              "00935_vs_00865B_預估40日Z": calcSimZ(ratio935_865, 40),
+              "主動基金_vs_00935_預估15日Z": calcSimZ(ratioFund_935, 15),
+              "主動基金_vs_00935_預估40日Z": calcSimZ(ratioFund_935, 40)
+            },
+            "昨日基準ZScore參考": latestRes.z_scores_multi_horizon ? latestRes.z_scores_multi_horizon['00935 ÷ 00865B'] : {},
+            "投資人盤中補充觀察": userNote || "無"
+          };
+
+          const prompt = `你是一位機構法人量化交易策略師。投資人預設配置為【主動基金25% / 00935 25% / 00865B 25% / 定存25%】。
+請根據以下盤中即時推算的「今日預估 15日/40日 Z-Score 變化」與昨日基準，給出簡短、果斷的盤中即時操作建議（約180字內，勿用Markdown星號，分3點條列：1.預估Z-Score轉折變化、2.是否觸發3-3-4進場或停損門檻、3.今日收盤前具體調整動作）：
+${JSON.stringify(simSummary, ensure_ascii=False)}`;
+
+          const apiResp = await fetch(`https://googleapis.com{encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+          });
+
+          const apiJson = await apiResp.json();
+          if (!apiResp.ok) throw new Error(apiJson.error?.message || 'API 呼叫失敗');
+
+          const replyText = apiJson.candidates?.[0]?.content?.parts?.[0]?.text || '無回應內容';
+          resBox.innerHTML = `
+            <div style="color:#00e676; font-weight:bold; margin-bottom:6px;">
+              📊 本地即時重算：00935÷00865B 預估 15日Z = ${simSummary["今日預估ZScore變化"]["00935_vs_00865B_預估15日Z"]} ｜ 40日Z = ${simSummary["今日預估ZScore變化"]["00935_vs_00865B_預估40日Z"]}
+            </div>
+            <div style="white-space:pre-line;">${replyText.replace(/\*\*/g, '')}</div>
+          `;
+        } catch (err) {
+          resBox.innerHTML = `<span style="color:#ff5252;">⚠️ 推演失敗：${err.message}</span>`;
+        } finally {
+          btn.disabled = false;
+        }
+      };
 
 
 
