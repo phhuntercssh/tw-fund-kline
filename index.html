@@ -411,15 +411,24 @@ const Z2_SIGNAL_FUNDS = [
 ];
   
 
-      window.setGeminiKey = function() {
-        const cur = localStorage.getItem('user_gemini_api_key') || '';
-        const input = prompt('請輸入您的 Gemini API Key（僅儲存在本機瀏覽器，絕不會上傳至 GitHub）：', cur);
-        if (input !== null) {
-          localStorage.setItem('user_gemini_api_key', input.trim());
-          // 自動點擊「7. 盤中即時推演」按鈕重新整理畫面狀態
-          const tab7Btn = document.querySelector('.ai-nav-btn[data-tab="tab7"]');
-          if (tab7Btn) tab7Btn.click();
-        }
+      // 保存盤後正式版資料，方便隨時一鍵還原
+      let officialBackupStruct = null;
+
+      window.restoreOfficialReport = function() {
+        if (!officialBackupStruct) return;
+        aiStruct = JSON.parse(JSON.stringify(officialBackupStruct));
+        const al = aiStruct['4_allocation'] || {};
+        aiRecommendedAlloc = {
+          fund: Number(al.fund ?? 25),
+          etf_00935: Number(al.etf_00935 ?? 25),
+          bond_00865B: Number(al.bond_00865B ?? 25),
+          cash: Number(al.cash ?? 25)
+        };
+        allocState = { ...aiRecommendedAlloc };
+        const badge = document.getElementById('sim-mode-badge');
+        if (badge) badge.remove();
+        const tab2Btn = document.querySelector('.ai-nav-btn[data-tab="tab2"]');
+        if (tab2Btn) tab2Btn.click();
       };
 
       window.runIntradaySimulation = async function() {
@@ -431,10 +440,15 @@ const Z2_SIGNAL_FUNDS = [
         const resBox = document.getElementById('sim-result-box');
         const btn = document.getElementById('btn-run-sim');
         resBox.style.display = 'block';
-        resBox.innerHTML = '⏳ 正在讀取歷史淨值重算預估 Z-Score，並連線 Gemini 生成盤中策略...';
+        resBox.innerHTML = '⏳ 正在重算多尺度 Z-Score 並生成 6 大模組視覺化策略，完成後將自動跳轉...';
         btn.disabled = true;
 
         try {
+          // 首次推演前先備份盤後正式版資料
+          if (!officialBackupStruct && aiStruct) {
+            officialBackupStruct = JSON.parse(JSON.stringify(aiStruct));
+          }
+
           const dataRes = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
           let latestRes = {};
           try {
@@ -482,6 +496,12 @@ const Z2_SIGNAL_FUNDS = [
           const estFundNav = fundSample[fDates[fDates.length - 1]] * (1 + estFundChg);
           ratioFund_935.push(estFundNav / cur00935);
 
+          const z15_935_865 = calcSimZ(ratio935_865, 15);
+          const z40_935_865 = calcSimZ(ratio935_865, 40);
+          const z60_935_865 = calcSimZ(ratio935_865, 60);
+          const z15_fund_935 = calcSimZ(ratioFund_935, 15);
+          const z40_fund_935 = calcSimZ(ratioFund_935, 40);
+
           const simSummary = {
             "盤中輸入報價": {
               "加權指數": `${curTwii} (${(chgTwii * 100).toFixed(2)}%)`,
@@ -490,17 +510,67 @@ const Z2_SIGNAL_FUNDS = [
               "00865B": `${cur00865b} (${(((cur00865b - prev00865b) / prev00865b) * 100).toFixed(2)}%)`
             },
             "今日預估ZScore變化": {
-              "00935_vs_00865B_預估15日Z": calcSimZ(ratio935_865, 15),
-              "00935_vs_00865B_預估40日Z": calcSimZ(ratio935_865, 40),
-              "主動基金_vs_00935_預估15日Z": calcSimZ(ratioFund_935, 15),
-              "主動基金_vs_00935_預估40日Z": calcSimZ(ratioFund_935, 40)
+              "00935_vs_00865B_預估15日Z": z15_935_865,
+              "00935_vs_00865B_預估40日Z": z40_935_865,
+              "00935_vs_00865B_預估60日Z": z60_935_865,
+              "主動基金_vs_00935_預估15日Z": z15_fund_935,
+              "主動基金_vs_00935_預估40日Z": z40_fund_935
             },
-            "昨日基準ZScore參考": latestRes.z_scores_multi_horizon ? latestRes.z_scores_multi_horizon['00935 ÷ 00865B'] : {},
+            "昨日籌碼與位階參考": latestRes.chips_and_macro || (aiStruct ? aiStruct['1_chips'] : {}),
             "投資人盤中補充觀察": userNote || "無"
           };
 
-          const prompt = `你是一位機構法人量化交易策略師。投資人預設配置為【主動基金25% / 00935 25% / 00865B 25% / 定存25%】。
-請根據以下盤中即時推算的「今日預估 15日/40日 Z-Score 變化」與昨日基準，給出簡短、果斷的盤中即時操作建議（約180字內，勿用Markdown星號，分3點條列：1.預估Z-Score轉折變化、2.是否觸發3-3-4進場或停損門檻、3.今日收盤前具體調整動作）：
+          const prompt = `你是一位機構法人投資委員會的量化策略專員。
+投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
+請根據以下【盤中即時輸入報價】與【本地重算之今日預估 15日/40日/60日 Z-Score】，給出詳盡且可執行的盤中即時量化決策報告（整體內容約 600～1000 字內，請充分說明理由與細節）。
+嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記或額外文字），包含以下 6 個鍵值：
+
+{
+  "1_chips": {
+    "summary": "結合盤中報價變化、昨日外資期貨與融資水位的即時籌碼解讀（約80字）",
+    "foreign_oi": "延續昨日外資期貨淨未平倉與盤中推估動向",
+    "trust_oi": "投信期貨淨未平倉與盤中護盤動向",
+    "margin": "大盤融資餘額水位與盤中風險提示",
+    "rank_120d": "預估120日宏觀位階百分位"
+  },
+  "2_zscore": {
+    "summary": "詳細解讀 00935÷00865B 與 主動基金÷00935 的預估 15日/40日/60日 Z-Score 轉折意義（約100字）",
+    "z15_avg": ${z15_935_865 ?? 0},
+    "z40_avg": ${z40_935_865 ?? 0},
+    "z60_avg": ${z60_935_865 ?? 0},
+    "status": "盤中即時狀態標籤（例如：站穩0軸測試中 / 弱勢震盪觀望）"
+  },
+  "3_scenarios": [
+    {"name": "機率最高劇本名稱", "prob": 50, "desc": "詳細觸發條件與盤勢推演說明（約45字）"},
+    {"name": "次高機率劇本名稱", "prob": 35, "desc": "詳細觸發條件與盤勢推演說明（約45字）"},
+    {"name": "第三機率劇本名稱", "prob": 15, "desc": "詳細觸發條件與盤勢推演說明（約45字）"}
+  ],
+  "4_allocation": {
+    "fund": 28,
+    "etf_00935": 27,
+    "bond_00865B": 20,
+    "cash": 25,
+    "top_fund": "目前相對強弱最突出的主動基金名稱",
+    "reason": "詳細說明為何調整或維持此比例，以及13:30基金下單截止前的具體建議（約100字）"
+  },
+  "5_execution": {
+    "action_type": "盤中即時行動指令（例如：維持現狀等待 / 啟動第1批3%試單）",
+    "current_stage": 1,
+    "stages": [
+      {"step": "第1批 (3%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score進場位置"},
+      {"step": "第2批 (3%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score進場位置"},
+      {"step": "第3批 (4%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score進場位置"}
+    ],
+    "stop_loss": "明確的停損熔斷門檻與防守點位"
+  },
+  "6_advice": [
+    "盤中觀察重點1（詳細說明約60字）",
+    "盤中觀察重點2（詳細說明約60字）",
+    "其他風控與操作建言（詳細說明約60字）"
+  ]
+}
+
+【盤中即時量化推算數據】
 ${JSON.stringify(simSummary)}`;
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
@@ -509,26 +579,68 @@ ${JSON.stringify(simSummary)}`;
           const apiResp = await fetch(simEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                maxOutputTokens: 2048,
+                temperature: 0.3
+              }
+            })
           });
 
           const apiJson = await apiResp.json();
           if (!apiResp.ok) throw new Error(apiJson.error?.message || 'API 呼叫失敗');
 
-          const replyText = apiJson.candidates?.[0]?.content?.parts?.[0]?.text || '無回應內容';
-          resBox.innerHTML = `
-            <div style="color:#00e676; font-weight:bold; margin-bottom:6px;">
-              📊 本地即時重算：00935÷00865B 預估 15日Z = ${simSummary["今日預估ZScore變化"]["00935_vs_00865B_預估15日Z"]} ｜ 40日Z = ${simSummary["今日預估ZScore變化"]["00935_vs_00865B_預估40日Z"]}
+          let rawReply = apiJson.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          rawReply = rawReply.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const newSimStruct = JSON.parse(rawReply);
+
+          if (Array.isArray(newSimStruct['3_scenarios'])) {
+            newSimStruct['3_scenarios'].sort((a, b) => (b.prob || 0) - (a.prob || 0));
+          }
+
+          // ★ 關鍵連動：直接覆寫全局 aiStruct 與四資產比例，套用到前 6 個視覺化按鈕！
+          aiStruct = newSimStruct;
+          const newAl = aiStruct['4_allocation'] || {};
+          aiRecommendedAlloc = {
+            fund: Number(newAl.fund ?? 25),
+            etf_00935: Number(newAl.etf_00935 ?? 25),
+            bond_00865B: Number(newAl.bond_00865B ?? 25),
+            cash: Number(newAl.cash ?? 25)
+          };
+          allocState = { ...aiRecommendedAlloc };
+
+          // 在控制台右上角顯示「盤中預測模式」提示與一鍵還原按鈕
+          const legendEl = document.querySelector('#ai-strategy-panel .legend-group');
+          if (legendEl && !document.getElementById('sim-mode-badge')) {
+            const badge = document.createElement('span');
+            badge.id = 'sim-mode-badge';
+            badge.style.cssText = 'background:#ffd54f22; border:1px solid #ffd54f; color:#ffd54f; padding:2px 8px; border-radius:4px; font-size:11.5px; margin-right:8px;';
+            badge.innerHTML = '⚡ 盤中推演視覺化模式 <button type="button" onclick="restoreOfficialReport()" style="background:#ffd54f; color:#000; border:none; border-radius:3px; font-weight:bold; cursor:pointer; margin-left:4px; padding:1px 6px;">還原盤後版</button>';
+            legendEl.prepend(badge);
+          }
+
+          // 儲存本次推演狀態提示（切回第 7 頁時依然看得到）
+          simInputCache.lastRunHtml = `
+            <div style="color:#00e676; font-weight:bold;">
+              ✅ 已將盤中推演結果（00935÷00865B 預估 15日Z = ${z15_935_865} ｜ 40日Z = ${z40_935_865}）全面套用至上方 1～6 號視覺化按鈕！
             </div>
-            <div style="white-space:pre-line;">${replyText.replace(/\*\*/g, '')}</div>
-          `;
+            <div style="font-size:12px; color:#9db2bf; margin-top:4px;">
+              現在點擊「1. 籌碼與位階」至「6. 其他建言/指標」皆為本次盤中預測圖表；若要恢復昨日收盤報告，請點右上角「還原盤後版」。
+            </div>`;
+
+          // ★ 自動切換至「2. 多尺度 Z-Score」視覺化圖表檢視結果
+          const targetTabBtn = document.querySelector('.ai-nav-btn[data-tab="tab2"]');
+          if (targetTabBtn) {
+            targetTabBtn.click();
+          }
         } catch (err) {
-          console.error(err);
-          resBox.innerHTML = `<span style="color:#ff5252;">⚠️ 推演失敗：${err.message}<br><small>${err.stack}</small></span>`;
+          resBox.innerHTML = `<span style="color:#ff5252;">⚠️ 推演失敗：${err.message}</span>`;
         } finally {
           btn.disabled = false;
         }
       };
+
 
 
 
