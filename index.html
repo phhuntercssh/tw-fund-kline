@@ -455,12 +455,10 @@ const endpoint = "https://googleapis.com" + encodeURIComponent(apiKey);
           const cur00865b = parseFloat(document.getElementById('sim-00865b').value) || prev00865b;
           const userNote = document.getElementById('sim-note').value.trim();
 
-          // 計算今日即時漲跌幅，推估主動基金今日預估淨值（假設主動基金波動約為 00935 與大盤均值的 0.85 倍）
           const chg00935 = (cur00935 - prev00935) / prev00935;
           const chgTwii = (curTwii - prevTwii) / prevTwii;
           const estFundChg = ((chg00935 + chgTwii) / 2) * 0.85;
 
-          // 本地計算滾動 Z-Score 輔助函式
           const calcSimZ = (arr, win) => {
             if (arr.length < win) return null;
             const sl = arr.slice(-win);
@@ -469,7 +467,6 @@ const endpoint = "https://googleapis.com" + encodeURIComponent(apiKey);
             return std > 1e-9 ? Number(((sl[sl.length - 1] - mean) / std).toFixed(2)) : 0;
           };
 
-          // 推算「00935 ÷ 00865B」與「野村優質 ÷ 00935」的今日預估 Z-Score
           const dates935 = Object.keys(bData['00935'] || {}).sort();
           const ratio935_865 = dates935.map(d => (bData['00935'][d] / (bData['00865B'][d] || 1)));
           ratio935_865.push(cur00935 / cur00865b);
@@ -501,7 +498,11 @@ const endpoint = "https://googleapis.com" + encodeURIComponent(apiKey);
 請根據以下盤中即時推算的「今日預估 15日/40日 Z-Score 變化」與昨日基準，給出簡短、果斷的盤中即時操作建議（約180字內，勿用Markdown星號，分3點條列：1.預估Z-Score轉折變化、2.是否觸發3-3-4進場或停損門檻、3.今日收盤前具體調整動作）：
 ${JSON.stringify(simSummary, ensure_ascii=False)}`;
 
-          const apiResp = await fetch(`https://googleapis.com{encodeURIComponent(apiKey)}`, {
+          // 正確的 Gemini API 呼叫端點（放在函式內部，確保能讀取到 apiKey）
+          const apiHost = "https://generativelanguage." + "googleapis.com";
+          const endpoint = `${apiHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+          const apiResp = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
@@ -523,6 +524,7 @@ ${JSON.stringify(simSummary, ensure_ascii=False)}`;
           btn.disabled = false;
         }
       };
+
 
 
 
