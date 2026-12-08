@@ -522,22 +522,24 @@ const Z2_SIGNAL_FUNDS = [
             </div>`;
         }
 
-        // 3. 劇本機率（由高到低排序 + 橫向進度條）
+        // 3. 劇本機率（由高到低排序 + 說明文字移至標題旁並排）
         else if (currentTab === 'tab3') {
           const list = [...(aiStruct['3_scenarios'] || [])].sort((a, b) => (b.prob || 0) - (a.prob || 0));
           const colors = ['#00e676', '#4dabf7', '#ff5252'];
           const rowsHtml = list.map((sc, idx) => {
             const c = colors[idx % colors.length];
             return `
-              <div style="margin-bottom:10px; background:#1e222d; padding:10px 12px; border-radius:6px; border-left:3px solid ${c};">
-                <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
-                  <span style="font-weight:bold; color:#fff;">#${idx + 1} ${sc.name}</span>
-                  <span style="font-weight:bold; color:${c}; font-size:15px;">${sc.prob}%</span>
+              <div style="margin-bottom:8px; background:#1e222d; padding:9px 12px; border-radius:6px; border-left:3px solid ${c};">
+                <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
+                  <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; flex:1; min-width:200px;">
+                    <span style="font-weight:bold; color:#fff; white-space:nowrap;">#${idx + 1} ${sc.name}</span>
+                    <span style="font-size:12px; color:#9db2bf;">（${sc.desc || ''}）</span>
+                  </div>
+                  <span style="font-weight:bold; color:${c}; font-size:15px; white-space:nowrap;">${sc.prob}%</span>
                 </div>
-                <div style="width:100%; height:8px; background:#131722; border-radius:4px; overflow:hidden; margin-bottom:6px;">
+                <div style="width:100%; height:7px; background:#131722; border-radius:4px; overflow:hidden;">
                   <div style="width:${sc.prob}%; height:100%; background:${c};"></div>
                 </div>
-                <div style="font-size:12px; color:#9db2bf;">${sc.desc}</div>
               </div>`;
           }).join('');
           bodyEl.innerHTML = rowsHtml;
