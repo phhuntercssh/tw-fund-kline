@@ -438,15 +438,16 @@ def save_progress(merged_all, benchmarks_data):
         json.dump(output, f, ensure_ascii=False, indent=2)
 
 def fetch_derivatives_and_margin(session, days=20):
-    """透過 FinMind 免費 API 抓取近 20 個交易日外資/投信台指期淨未平倉與大盤融資餘額"""
+    """抓取近 20 日外資/投信期貨與融資明細，並附帶近 60 日波段累積統計"""
     tw_now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
-    start_str = (tw_now - datetime.timedelta(days=days * 2 + 10)).strftime("%Y-%m-%d")
+    # 多抓前推天數以計算 60 交易日波段累積變化
+    start_str = (tw_now - datetime.timedelta(days=110)).strftime("%Y-%m-%d")
     end_str = tw_now.strftime("%Y-%m-%d")
     fm_url = "https://api." + "https://finmindtrade.com"
 
-    result = {"futures_tx_20d": [], "margin_twse_20d": []}
+    result = {"futures_tx_20d": [], "futures_60d_summary": {}, "margin_twse_20d": [], "margin_60d_summary": {}}
 
-    # 1. 台指期 (TX) 外資與投信淨未平倉口數（近 20 交易日）
+    # 1. 台指期 (TX) 外資與投信淨未平倉口數
     try:
         r_fut = session.get(fm_url, params={
             "dataset": "TaiwanFuturesInstitutionalInvestors",
@@ -466,7 +467,15 @@ def fetch_derivatives_and_margin(session, days=20):
                     by_date[d]["foreign_net_oi"] = net_oi
                 elif "投信" in inv:
                     by_date[d]["trust_net_oi"] = net_oi
-            sorted_dates = sorted(by_date.keys())[-days:]
+            all_dates = sorted(by_date.keys())[-60:]
+            if all_dates:
+                f_vals = [by_date[d].get("foreign_net_oi", 0) for d in all_dates]
+                result["futures_60d_summary"] = {
+                    "foreign_oi_60d_max": max(f_vals),
+                    "foreign_oi_60d_min": min(f_vals),
+                    "foreign_oi_60d_net_chg": f_vals[-1] - f_vals[0]
+                }
+            sorted_dates = all_dates[-days:]
             for i, d in enumerate(sorted_dates):
                 cur = by_date[d]
                 prev = by_date[sorted_dates[i - 1]] if i > 0 else {}
@@ -482,7 +491,7 @@ def fetch_derivatives_and_margin(session, days=20):
     except Exception as e:
         print(f"⚠️ 期貨籌碼抓取異常: {e}", flush=True)
 
-    # 2. 大盤融資融券餘額 (TAIEX，近 20 交易日)
+    # 2. 大盤融資融券餘額 (TAIEX)
     try:
         r_mar = session.get(fm_url, params={
             "dataset": "TaiwanStockMarginPurchaseShortSale",
@@ -491,7 +500,15 @@ def fetch_derivatives_and_margin(session, days=20):
             "end_date": end_str
         }, headers=HEADERS, timeout=15)
         if r_mar.status_code == 200:
-            rows = r_mar.json().get("data", [])[-days:]
+            all_rows = r_mar.json().get("data", [])[-60:]
+            if all_rows:
+                m_vals = [round(float(r.get("MarginPurchaseTodayBalance", 0)) / 1e8, 2) for r in all_rows]
+                result["margin_60d_summary"] = {
+                    "margin_60d_high_bil": max(m_vals),
+                    "margin_60d_low_bil": min(m_vals),
+                    "margin_from_60d_high_chg_bil": round(m_vals[-1] - max(m_vals), 2)
+                }
+            rows = all_rows[-days:]
             for i, row in enumerate(rows):
                 m_bal = round(float(row.get("MarginPurchaseTodayBalance", 0)) / 1e8, 2)
                 prev_bal = round(float(rows[i - 1].get("MarginPurchaseTodayBalance", 0)) / 1e8, 2) if i > 0 else m_bal
@@ -508,8 +525,8 @@ def fetch_derivatives_and_margin(session, days=20):
     return result
 
 
-def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60), last_n=30):
-    """計算比值 (A / B) 的 15日、40日、60日滾動 Z-Score（回溯近 30 個交易日序列）"""
+def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
+    """計算比值 (A / B) 的 15/40/60/120日 Z-Score，並附帶 120日宏觀位階百分位"""
     common_dates = sorted(set(series_a.keys()) & set(series_b.keys()))
     ratios, valid_dates = [], []
     for d in common_dates:
@@ -518,8 +535,16 @@ def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60), last_n=30):
             valid_dates.append(d)
 
     res = {"latest_date": valid_dates[-1] if valid_dates else None}
+
+    # 計算近 120 交易日宏觀相對強弱百分位 (0% = 半年最低點, 100% = 半年最高點)
+    if len(ratios) >= 20:
+        r_120 = ratios[-120:]
+        r_min, r_max, r_cur = min(r_120), max(r_120), r_120[-1]
+        pct_120 = round(((r_cur - r_min) / (r_max - r_min)) * 100, 1) if (r_max - r_min) > 1e-12 else 50.0
+        res["rank_120d_pct"] = pct_120
+
     for w in windows:
-        n_keep = 10 if w == 60 else last_n
+        n_keep = last_n if w in (15, 40) else 5
         z_list = []
         if len(ratios) >= w:
             start_idx = max(w - 1, len(ratios) - n_keep)
@@ -528,13 +553,14 @@ def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60), last_n=30):
                 mean_v = sum(sl) / w
                 std_v = math.sqrt(sum((x - mean_v) ** 2 for x in sl) / w)
                 z_list.append(round((ratios[idx] - mean_v) / std_v, 2) if std_v > 1e-12 else 0.0)
-        res[f"z{w}_seq"] = z_list
+        if w in (15, 40):
+            res[f"z{w}_seq"] = z_list
         res[f"z{w}_now"] = z_list[-1] if z_list else None
     return res
 
 
 def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
-    """整合 30日 Z-Score + 20日籌碼，產出法人級 25% 基準動態配置建議"""
+    """整合多尺度 Z-Score (30日明細 + 120日宏觀位階) + 期貨融資籌碼，產出法人 25% 基準動態配置建議"""
     tw_now = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S CST")
 
     pairs_to_track = {}
@@ -554,12 +580,12 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         "updated_at": tw_now,
         "latest_market_date": latest_date,
         "baseline_allocation": {"主動式基金": 25, "00935": 25, "00865B": 25, "台幣定存": 25},
-        "z_scores_30d": pairs_to_track,
-        "chips_20d": chips_data
+        "z_scores_multi_horizon": pairs_to_track,
+        "chips_and_macro": chips_data
     }
     with open("latest.json", "w", encoding="utf-8") as f:
         json.dump(full_snapshot, f, ensure_ascii=False, indent=2)
-    print("✅ 已產出 latest.json（30日 Z-Score 與 20日籌碼完整快照）", flush=True)
+    print("✅ 已產出 latest.json（多尺度 Z-Score 與籌碼完整快照）", flush=True)
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -583,14 +609,14 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         prompt = f"""
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請綜合近 30 日 Z-Score（15日/40日/60日）與近 20 日法人期貨、大盤融資籌碼，給出嚴謹、可執行的盤後配置報告（繁體中文，條列式，約 300 字內）：
+請綜合【近 30 日 15日/40日 Z-Score 序列】、【60日/120日宏觀位階百分位】與【近 20 日明細 + 60 日波段法人期貨、大盤融資籌碼】，給出嚴謹、可執行的盤後配置報告（繁體中文，條列式，約 320 字內）：
 
 【機構風控與分析原則】
-1. 籌碼結構與止跌檢驗：檢視 20 日內外資期貨淨未平倉增減（是否處於輪番賣現貨、補空單階段）與融資波段增減幅（散戶是否洗淨）。
-2. 走穩與背離確認：比對 30 日序列中的雙底/背離結構；確認 15日 Z-Score 是否站穩 0 軸不破，以及 40日線是否走平勾頭。
+1. 籌碼結構與止跌檢驗：檢視 20 日內外資期貨淨未平倉增減（是否處於輪番賣現貨、補空單階段）與 60 日波段融資高點至今減肥幅度（散戶是否洗淨）。
+2. 多尺度走穩與位階確認：結合 120日宏觀百分位（rank_120d_pct）與 30日序列；確認 15日 Z-Score 是否站穩 0 軸不破，以及 40日/60日線是否止跌走平。
 3. 三大劇本機率評估（總和 100%）：【強勢反轉向上 %】／【低檔震盪築底 %】／【輪動補跌破底 %】。
 4. 動態配置比例建議（相對於 25% 預設基準，總和須為 100%）：
-   - 遵循「先動用 00865B 機動調整，極端恐慌才動用台幣定存」與「3-3-4 分批建倉」紀律。
+   - 遵循「先動用 00865B 機動調整，極端恐慌（如 40日/60日跌破 -2.0）才動用台幣定存」與「3-3-4 分批建倉」紀律。
    - 明確給出四項建議水位：【主動式基金 %】、【00935 %】、【00865B %】、【台幣定存 %】，並點名相對強弱最突出的主動基金標的。
    - 給出明確行動指令（立即微調試單 / 維持現狀等待確認訊號）與具體觸發/停損門檻。
 
@@ -607,9 +633,10 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
                 "market_date": latest_date,
                 "commentary": response.text.strip()
             }, f, ensure_ascii=False, indent=2)
-        print("✅ 已產出機構級 25% 基準動態配置 commentary.json！", flush=True)
+        print("✅ 已產出多尺度機構級 25% 基準動態配置 commentary.json！", flush=True)
     except Exception as e:
         print(f"⚠️ AI 評論生成失敗: {e}", flush=True)
+
 
 
 def main():
