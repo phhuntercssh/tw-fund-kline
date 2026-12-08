@@ -440,10 +440,9 @@ def save_progress(merged_all, benchmarks_data):
 def fetch_derivatives_and_margin(session, days=20):
     """抓取近 20 日外資/投信期貨與融資明細，並附帶近 60 日波段累積統計"""
     tw_now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
-    # 多抓前推天數以計算 60 交易日波段累積變化
     start_str = (tw_now - datetime.timedelta(days=110)).strftime("%Y-%m-%d")
     end_str = tw_now.strftime("%Y-%m-%d")
-    fm_url = "https://api." + "https://finmindtrade.com"
+    fm_url = build_url("https://api." + "finmindtrade.com", ["api", "v4", "data"])    
 
     result = {"futures_tx_20d": [], "futures_60d_summary": {}, "margin_twse_20d": [], "margin_60d_summary": {}}
 
@@ -606,6 +605,7 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         from google import genai
         client = genai.Client(api_key=api_key)
 
+        # 1. 必須先定義 prompt
         prompt = f"""
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
@@ -623,10 +623,25 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
 【今日完整量化與籌碼數據（基準日：{latest_date}）】
 {json.dumps(full_snapshot, ensure_ascii=False)}
 """
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-        )
+
+        # 2. 再依序嘗試可用模型生成評論
+        response = None
+        for model_name in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                if response and response.text:
+                    print(f"✅ 成功使用模型 {model_name} 生成評論！", flush=True)
+                    break
+            except Exception as model_err:
+                print(f"⚠️ 嘗試模型 {model_name} 失敗: {model_err}", flush=True)
+
+        if not response or not response.text:
+            raise RuntimeError("所有備援模型皆無法取得回應")
+
+        # 3. 寫入 commentary.json
         with open("commentary.json", "w", encoding="utf-8") as f:
             json.dump({
                 "updated_at": tw_now,
@@ -636,6 +651,7 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         print("✅ 已產出多尺度機構級 25% 基準動態配置 commentary.json！", flush=True)
     except Exception as e:
         print(f"⚠️ AI 評論生成失敗: {e}", flush=True)
+
 
 
 
