@@ -540,6 +540,70 @@ ${JSON.stringify(simSummary)}`;
       let allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
       let aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
 
+
+      // 記憶盤中輸入數值（切換分頁不再清空）
+      let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '' };
+
+      // 自動預填最新報價（先填 data.json 基準，再嘗試抓 Yahoo 延遲即時報價）
+      window.autoPrefillMarketData = async function(forceRefresh = false) {
+        const hintEl = document.getElementById('sim-data-hint');
+        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入最新/延遲報價...';
+
+        try {
+          // 1. 先從 data.json 取得最新基準價保底
+          const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
+          const b = dResp.benchmarks || {};
+          const getLast = (obj) => { const ks = Object.keys(obj).sort(); return ks.length ? obj[ks[ks.length - 1]] : ''; };
+
+          if (!simInputCache.twii || forceRefresh) simInputCache.twii = getLast(b['加權指數'] || {});
+          if (!simInputCache.p2330 || forceRefresh) simInputCache.p2330 = getLast(b['台積電(2330)'] || {});
+          if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = getLast(b['00935'] || {});
+          if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = getLast(b['00865B'] || {});
+          simInputCache.sourceHint = `已帶入基準收盤價 (${dResp.updated_at ? dResp.updated_at.slice(0, 10) : '最新'})`;
+
+          // 2. 嘗試透過 CORS 代理抓取 Yahoo Finance 最新/延遲報價（約15分鐘延遲）
+          const tickers = [
+            { key: 'twii', sym: '%5ETWII', dec: 1 },
+            { key: 'p2330', sym: '2330.TW', dec: 1 },
+            { key: 'p00935', sym: '00935.TW', dec: 2 },
+            { key: 'p00865b', sym: '00865B.TW', dec: 2 }
+          ];
+          let liveCount = 0;
+          await Promise.all(tickers.map(async (t) => {
+            try {
+              const targetUrl = `https://yahoo.com{t.sym}?interval=1d&range=1d`;
+              const proxyUrl = `https://allorigins.win{encodeURIComponent(targetUrl)}`;
+              const res = await fetch(proxyUrl);
+              if (res.ok) {
+                const j = await res.json();
+                const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
+                if (price && !isNaN(price)) {
+                  simInputCache[t.key] = Number(price).toFixed(t.dec);
+                  liveCount++;
+                }
+              }
+            } catch (_) {}
+          }));
+
+          if (liveCount > 0) {
+            simInputCache.sourceHint = `✅ 已自動更新 ${liveCount}/4 項 Yahoo 即時/延遲報價（可直接微調）`;
+          }
+        } catch (_) {
+          simInputCache.sourceHint = 'ℹ️ 請手動輸入目前看盤報價';
+        }
+
+        // 將數值寫入畫面輸入框
+        if (document.getElementById('sim-twii')) {
+          document.getElementById('sim-twii').value = simInputCache.twii;
+          document.getElementById('sim-2330').value = simInputCache.p2330;
+          document.getElementById('sim-00935').value = simInputCache.p00935;
+          document.getElementById('sim-00865b').value = simInputCache.p00865b;
+          if (hintEl) hintEl.textContent = simInputCache.sourceHint;
+        }
+      };
+      
+      
+
       const tabBtns = document.querySelectorAll('.ai-nav-btn');
       tabBtns.forEach(btn => {
         btn.addEventListener('click', () => {
@@ -740,41 +804,49 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = `<ul style="margin:4px 0; padding-left:20px; color:#e0e3eb;">${lis}</ul>`;
         }
           
-        // 7. 盤中即時沙盤推演（輸入盤中報價 -> 本地重算預估 Z-Score -> 呼叫 Gemini 即時建議）
+        // 7. 盤中即時沙盤推演（自動預填最新/延遲報價 + 記憶輸入不清空）
         else if (currentTab === 'tab7') {
           const savedKey = localStorage.getItem('user_gemini_api_key') || '';
           bodyEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <span style="font-size:12.5px; color:#ffd54f;">⚡ 輸入盤中即時價格，系統將推算今日預估 Z-Score 並請 AI 給予即時加減碼建議（每日免費上限 1,500 次）</span>
-              <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="setGeminiKey()">
-                🔑 ${savedKey ? '已設定 API Key (點擊修改)' : '設定本機 API Key'}
-              </button>
+              <span id="sim-data-hint" style="font-size:12.5px; color:#ffd54f;">${simInputCache.sourceHint || '⏳ 正在自動帶入最新/延遲報價...'}</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="autoPrefillMarketData(true)">🔄 重新抓取報價</button>
+                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="setGeminiKey()">
+                  🔑 ${savedKey ? '已設定 API Key' : '設定本機 API Key'}
+                </button>
+              </div>
             </div>
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
               <div>
                 <label style="font-size:11px; color:#9db2bf;">加權指數</label>
-                <input id="sim-twii" type="number" step="1" placeholder="例如 38900" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+                <input id="sim-twii" type="number" step="1" value="${simInputCache.twii}" oninput="simInputCache.twii=this.value" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
               </div>
               <div>
                 <label style="font-size:11px; color:#9db2bf;">台積電 (2330)</label>
-                <input id="sim-2330" type="number" step="1" placeholder="例如 2130" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+                <input id="sim-2330" type="number" step="1" value="${simInputCache.p2330}" oninput="simInputCache.p2330=this.value" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
               </div>
               <div>
                 <label style="font-size:11px; color:#9db2bf;">00935 市價</label>
-                <input id="sim-00935" type="number" step="0.01" placeholder="例如 45.01" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+                <input id="sim-00935" type="number" step="0.01" value="${simInputCache.p00935}" oninput="simInputCache.p00935=this.value" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
               </div>
               <div>
                 <label style="font-size:11px; color:#9db2bf;">00865B 市價</label>
-                <input id="sim-00865b" type="number" step="0.01" placeholder="例如 51.05" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+                <input id="sim-00865b" type="number" step="0.01" value="${simInputCache.p00865b}" oninput="simInputCache.p00865b=this.value" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
               </div>
             </div>
             <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-              <input id="sim-note" type="text" placeholder="選填補充（例如：外資盤中大賣、或美股費半大漲2%）" style="flex:1; background:#131722; border:1px solid #363a45; color:#fff; padding:6px 10px; border-radius:4px;">
-              <button type="button" id="btn-run-sim" class="alloc-btn" style="background:#2962ff; padding:6px 14px;" onclick="runIntradaySimulation()">🚀 立即推算並請教 AI</button>
+              <input id="sim-note" type="text" value="${simInputCache.note}" oninput="simInputCache.note=this.value" placeholder="選填補充（例如：外資盤中大賣、或費半大漲2%）" style="flex:1; background:#131722; border:1px solid #363a45; color:#fff; padding:6px 10px; border-radius:4px;">
+              <button type="button" id="btn-run-sim" class="alloc-btn" style="background:#2962ff; padding:6px 14px; white-space:nowrap;" onclick="runIntradaySimulation()">🚀 立即推算並請教 AI</button>
             </div>
             <div id="sim-result-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:10px 12px; font-size:13px; line-height:1.65; color:#e0e3eb; display:none;"></div>
           `;
+          // 首次開啟若尚無快取數字，自動執行一次抓取預填
+          if (!simInputCache.twii) {
+            autoPrefillMarketData(false);
+          }
         }
+
         
       }
 
