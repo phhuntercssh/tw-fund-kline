@@ -50,7 +50,7 @@ jobs:
         timeout-minutes: 25
         # ★ 修改處 2：安全注入 GitHub Secrets 中的 API Key
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_GITHUB_FUNDS }}
         run: python -u fetch.py
 
       - name: Commit and push updated data
