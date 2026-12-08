@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08 14:36:53 CST",
+  "updated_at": "2026-12-08 14:59:20 CST",
   "latest_market_date": "2026-12-08",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -1094,6 +1094,14 @@
       "foreign_oi_60d_net_chg": -14716
     },
     "margin_twse_20d": [],
-    "margin_60d_summary": {}
+    "margin_60d_summary": {
+      "latest_margin_bil": 0.07,
+      "daily_chg_bil": 0.0
+    },
+    "margin_twse_latest": {
+      "margin_bil": 0.07,
+      "margin_chg_bil": 0.0,
+      "short_shares": 18
+    }
   }
 }
