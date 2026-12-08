@@ -451,7 +451,8 @@ const Z2_SIGNAL_FUNDS = [
           let updatedToday = 0;
           await Promise.all(fmList.map(async (item) => {
             try {
-              const u = `https://finmindtrade.com{item.id}&start_date=${todayStr}`;
+              const fmHost = "https://api." + "finmindtrade.com";
+              const u = fmHost + "/api/v4/data?dataset=TaiwanStockPrice&data_id=" + item.id + "&start_date=" + todayStr;
               const r = await fetch(u);
               if (r.ok) {
                 const j = await r.json();
