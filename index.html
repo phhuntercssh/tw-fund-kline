@@ -720,68 +720,6 @@ ${JSON.stringify(simSummary)}`;
       // 記憶盤中輸入數值（切換分頁不再清空）
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '' };
 
-      // 自動預填最新報價（先填 data.json 基準，再嘗試抓 Yahoo 延遲即時報價）
-      window.autoPrefillMarketData = async function(forceRefresh = false) {
-        const hintEl = document.getElementById('sim-data-hint');
-        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入最新/延遲報價...';
-
-        try {
-          // 1. 先從 data.json 取得最新基準價保底
-          const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
-          const b = dResp.benchmarks || {};
-          const getLast = (obj) => { const ks = Object.keys(obj).sort(); return ks.length ? obj[ks[ks.length - 1]] : ''; };
-
-          if (!simInputCache.twii || forceRefresh) simInputCache.twii = getLast(b['加權指數'] || {});
-          if (!simInputCache.p2330 || forceRefresh) simInputCache.p2330 = getLast(b['台積電(2330)'] || {});
-          if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = getLast(b['00935'] || {});
-          if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = getLast(b['00865B'] || {});
-          simInputCache.sourceHint = `已帶入基準收盤價 (${dResp.updated_at ? dResp.updated_at.slice(0, 10) : '最新'})`;
-
-          // 2. 嘗試透過 CORS 代理抓取 Yahoo Finance 最新/延遲報價（約15分鐘延遲）
-          const tickers = [
-            { key: 'twii', sym: '%5ETWII', dec: 1 },
-            { key: 'p2330', sym: '2330.TW', dec: 1 },
-            { key: 'p00935', sym: '00935.TW', dec: 2 },
-            { key: 'p00865b', sym: '00865B.TW', dec: 2 }
-          ];
-          let liveCount = 0;
-          await Promise.all(tickers.map(async (t) => {
-            try {
-              const yHost = "https://query1.finance." + "yahoo.com";
-              const targetUrl = yHost + "/v8/finance/chart/" + t.sym + "?interval=1d&range=1d";
-              const pHost = "https://api." + "allorigins.win";
-              const proxyUrl = pHost + "/raw?url=" + encodeURIComponent(targetUrl);
-
-              const res = await fetch(proxyUrl);
-              if (res.ok) {
-                const j = await res.json();
-                const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-                if (price && !isNaN(price)) {
-                  simInputCache[t.key] = Number(price).toFixed(t.dec);
-                  liveCount++;
-                }
-              }
-            } catch (_) {}
-          }));
-
-          if (liveCount > 0) {
-            simInputCache.sourceHint = `✅ 已自動更新 ${liveCount}/4 項 Yahoo 即時/延遲報價（可直接微調）`;
-          }
-        } catch (_) {
-          simInputCache.sourceHint = 'ℹ️ 請手動輸入目前看盤報價';
-        }
-
-        // 將數值寫入畫面輸入框
-        if (document.getElementById('sim-twii')) {
-          document.getElementById('sim-twii').value = simInputCache.twii;
-          document.getElementById('sim-2330').value = simInputCache.p2330;
-          document.getElementById('sim-00935').value = simInputCache.p00935;
-          document.getElementById('sim-00865b').value = simInputCache.p00865b;
-          if (hintEl) hintEl.textContent = simInputCache.sourceHint;
-        }
-      };
-      
-      
 
       const tabBtns = document.querySelectorAll('.ai-nav-btn');
       tabBtns.forEach(btn => {
