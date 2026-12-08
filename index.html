@@ -181,7 +181,7 @@
     .alloc-btn:hover { background: #2962ff; }
     .alloc-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     @media (max-width: 768px) {
-      #ai-tab-bar { grid-template-columns: repeat(3, 1fr) !important; }
+      #ai-tab-bar { grid-template-columns: repeat(4, 1fr) !important; }
       .ai-metric-grid { grid-template-columns: repeat(2, 1fr) !important; }
     }    
 
@@ -203,13 +203,14 @@
     </div>
 
     <!-- 單行橫向滿寬度 6 顆按鈕列 -->
-    <div id="ai-tab-bar" style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 10px 14px 4px 14px; width: 100%; box-sizing: border-box;">
+    <div id="ai-tab-bar" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 10px 14px 4px 14px; width: 100%; box-sizing: border-box;">
       <button type="button" class="ai-nav-btn active" data-tab="tab1">籌碼與位階</button>
       <button type="button" class="ai-nav-btn" data-tab="tab2">多維ZScore</button>
       <button type="button" class="ai-nav-btn" data-tab="tab3">劇本機率</button>
       <button type="button" class="ai-nav-btn" data-tab="tab4">配置變動</button>
       <button type="button" class="ai-nav-btn" data-tab="tab5">建倉/停損</button>
       <button type="button" class="ai-nav-btn" data-tab="tab6">建言/指標</button>
+      <button type="button" class="ai-nav-btn" data-tab="tab7" style="border-color:#ffd54f; color:#ffd54f;">⚡即時推演</button>      
     </div>
 
     <!-- 內容顯示視窗 -->
@@ -532,10 +533,10 @@ const Z2_SIGNAL_FUNDS = [
               <div style="margin-bottom:5px; padding:3px 4px;">
                 <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:3px; flex-wrap:wrap;">
                   <div style="display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; flex:1; min-width:200px;">
-                    <span style="font-weight:bold; color:#fff; font-size:13px; white-space:nowrap;">#${idx + 1} ${sc.name}</span>
-                    <span style="font-size:12px; color:#9db2bf;">（${sc.desc || ''}）</span>
+                    <span style="font-weight:bold; color:#fff; font-size:13.5px; white-space:nowrap;">#${idx + 1} ${sc.name}</span>
+                    <span style="font-size:13.5px; color:#9db2bf;">（${sc.desc || ''}）</span>
                   </div>
-                  <span style="font-weight:bold; color:${c}; font-size:14px; white-space:nowrap;">${sc.prob}%</span>
+                  <span style="font-weight:bold; color:${c}; font-size:16px; white-space:nowrap;">${sc.prob}%</span>
                 </div>
                 <div style="width:100%; height:4px; background:#1e222d; border-radius:2px; overflow:hidden;">
                   <div style="width:${sc.prob}%; height:100%; background:${c};"></div>
@@ -619,6 +620,43 @@ const Z2_SIGNAL_FUNDS = [
           const lis = advList.map(item => `<li style="margin-bottom:8px; line-height:1.6;">💡 ${item}</li>`).join('');
           bodyEl.innerHTML = `<ul style="margin:4px 0; padding-left:20px; color:#e0e3eb;">${lis}</ul>`;
         }
+          
+        // 7. 盤中即時沙盤推演（輸入盤中報價 -> 本地重算預估 Z-Score -> 呼叫 Gemini 即時建議）
+        else if (currentTab === 'tab7') {
+          const savedKey = localStorage.getItem('user_gemini_api_key') || '';
+          bodyEl.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <span style="font-size:12.5px; color:#ffd54f;">⚡ 輸入盤中即時價格，系統將推算今日預估 Z-Score 並請 AI 給予即時加減碼建議（每日免費上限 1,500 次）</span>
+              <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="setGeminiKey()">
+                🔑 ${savedKey ? '已設定 API Key (點擊修改)' : '設定本機 API Key'}
+              </button>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              <div>
+                <label style="font-size:11px; color:#9db2bf;">加權指數</label>
+                <input id="sim-twii" type="number" step="1" placeholder="例如 38900" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px; color:#9db2bf;">台積電 (2330)</label>
+                <input id="sim-2330" type="number" step="1" placeholder="例如 2130" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px; color:#9db2bf;">00935 市價</label>
+                <input id="sim-00935" type="number" step="0.01" placeholder="例如 45.01" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px; color:#9db2bf;">00865B 市價</label>
+                <input id="sim-00865b" type="number" step="0.01" placeholder="例如 51.05" style="width:100%; background:#131722; border:1px solid #363a45; color:#fff; padding:5px 8px; border-radius:4px; box-sizing:border-box;">
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+              <input id="sim-note" type="text" placeholder="選填補充（例如：外資盤中大賣、或美股費半大漲2%）" style="flex:1; background:#131722; border:1px solid #363a45; color:#fff; padding:6px 10px; border-radius:4px;">
+              <button type="button" id="btn-run-sim" class="alloc-btn" style="background:#2962ff; padding:6px 14px;" onclick="runIntradaySimulation()">🚀 立即推算並請教 AI</button>
+            </div>
+            <div id="sim-result-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:10px 12px; font-size:13px; line-height:1.65; color:#e0e3eb; display:none;"></div>
+          `;
+        }
+        
       }
 
       fetch('./commentary.json?t=' + Date.now())
