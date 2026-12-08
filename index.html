@@ -216,6 +216,9 @@
         <button type="button" id="btnToggleMainIndex" class="toggle-extra-btn">(台積/大盤)</button>
         <span style="color:#00e676;">━ 波段跌≥5%</span>
         <span style="color:#ffffff;">━ 急跌≥5%</span>
+        <span style="color:#ff5252;">━ 漲15%~30%</span>
+        <span style="color:#e040fb;">━ 漲>30%</span>
+
       </div>
     </div>
     <div id="kline-chart" class="chart-box-main"></div>
@@ -555,8 +558,8 @@ function buildCombinedControlBar() {
       const checkedVals = checkboxes.filter(cb => cb.checked).map(cb => cb.value);
 
       if (checkedVals.length === 0) {
-        checkboxes.checked = true;
-        checkedVals.push(checkboxes.value);
+        checkboxes[0].checked = true;
+        checkedVals.push(checkboxes[0].value);
       }
 
       selectedMainFunds = new Set(checkedVals);
@@ -570,7 +573,7 @@ function buildCombinedControlBar() {
       });
 
       if (!selectedMainFunds.has(activeFund)) {
-        selectActiveFund(checkedVals);
+        selectActiveFund(checkedVals[0]);
       }
     };
 
@@ -1114,9 +1117,13 @@ function initCharts() {
           const rightX = (x2 !== null ? x2 : w) + halfBar;
           const rectW = Math.max(2, rightX - leftX);
 
-          ctx.fillStyle = zone.type === 'white'
-            ? 'rgba(255, 255, 255, 0.16)'
-            : 'rgba(0, 230, 118, 0.14)';
+          const zoneColorMap = {
+            green:  'rgba(0, 230, 118, 0.14)',   // 半透明綠底（波段跌 ≥ 5%）
+            white:  'rgba(255, 255, 255, 0.16)', // 半透明白底（連漲急跌 ≥ 5%）
+            red:    'rgba(255, 82, 82, 0.18)',   // 半透明紅底（上升 15% ~ 30%）
+            purple: 'rgba(224, 64, 251, 0.22)'   // 半透明紫底（上升 > 30%）
+          };
+          ctx.fillStyle = zoneColorMap[zone.type] || 'rgba(0, 230, 118, 0.14)';
           ctx.fillRect(leftX, 0, rectW, plotH);
         });
       }
@@ -1176,8 +1183,11 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
 
   const greenFlags = new Array(n).fill(false);
   const whiteFlags = new Array(n).fill(false);
+  const redFlags = new Array(n).fill(false);
+  const purpleFlags = new Array(n).fill(false);
+  const rallyGainInfo = new Array(n).fill(null);
 
-  // 精準波段回檔偵測：僅標記「波段高點 -> 波段谷底」真正下跌 ≥ 5% 的區段，反彈上漲段不誤標綠線
+  // 1. 精準波段回檔偵測（綠底：波段高點 -> 波段谷底 ≥ 5%）
   let peakIdx = 0;
   let peakVal = navArr.at(0);
   let troughIdx = 0;
@@ -1216,7 +1226,6 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
         }
       }
     } else {
-      // 已處於回檔波段中：若繼續破底，延伸綠線至新谷底
       if (v <= troughVal) {
         troughIdx = i;
         troughVal = v;
@@ -1224,7 +1233,6 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
           greenFlags[k] = true;
         }
       } else {
-        // 從谷底反彈回升：若反彈幅度超過谷底 +2.5% 或已突破前波高點，結束本段回檔並重新尋找下一波段高點
         const reboundPct = (v - troughVal) / troughVal;
         if (v >= peakVal || reboundPct >= 0.025) {
           inDrawdown = false;
@@ -1237,7 +1245,7 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     }
   }
 
-  // 連漲後單日急跌 ≥ 5%（白線）
+  // 2. 連漲後單日急跌 ≥ 5%（白底）
   for (let i = 2; i < n; i++) {
     const vPrev2 = navArr.at(i - 2);
     const vPrev1 = navArr.at(i - 1);
@@ -1252,12 +1260,57 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     }
   }
 
-  // 彙整連續綠底／白底時間區段供上方三圖繪製垂直透明背景
+  // 3. 非綠底／非白底上升波段：回溯抓取該波段最低值（含前一個綠底區中的最低點），計算上升 15%~30%（紅底）與 >30%（紫底）
+  let waveMinVal = null;
+  let waveMinDate = null;
+
+  for (let i = 0; i < n; i++) {
+    const v = navArr.at(i);
+    if (typeof v !== 'number') continue;
+
+    if (greenFlags.at(i) || whiteFlags.at(i)) {
+      // 在綠底或白底區內：若剛進入新的回檔/急跌區，或出現更低價，更新波段最低值
+      const prevWasNormal = (i === 0) || (!greenFlags.at(i - 1) && !whiteFlags.at(i - 1));
+      if (prevWasNormal || waveMinVal === null || v < waveMinVal) {
+        waveMinVal = v;
+        waveMinDate = alignedDates.at(i);
+      }
+    } else {
+      // 處於正常上升波段（非綠底、非白底）
+      if (waveMinVal === null || v < waveMinVal) {
+        waveMinVal = v;
+        waveMinDate = alignedDates.at(i);
+      }
+      const gainPct = (v - waveMinVal) / waveMinVal;
+      rallyGainInfo[i] = {
+        gainPct,
+        baseDate: waveMinDate,
+        baseVal: waveMinVal
+      };
+
+      if (gainPct > 0.30) {
+        purpleFlags[i] = true;
+      } else if (gainPct >= 0.15) {
+        redFlags[i] = true;
+      }
+    }
+  }
+
+  // 4. 嚴格依照優先順序決定每日底色（後者覆蓋前者：綠 < 白 < 紅 < 紫）
+  const finalDayType = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    if (greenFlags.at(i))  finalDayType[i] = 'green';
+    if (whiteFlags.at(i))  finalDayType[i] = 'white';
+    if (redFlags.at(i))    finalDayType[i] = 'red';
+    if (purpleFlags.at(i)) finalDayType[i] = 'purple';
+  }
+
+  // 彙整連續時間區段供上方三圖繪製垂直透明光帶
   let curType = null;
   let zoneStart = null;
   for (let i = 0; i < n; i++) {
     const d = alignedDates.at(i);
-    const dayType = whiteFlags.at(i) ? 'white' : (greenFlags.at(i) ? 'green' : null);
+    const dayType = finalDayType.at(i);
 
     if (dayType !== curType) {
       if (curType !== null && zoneStart !== null) {
@@ -1279,20 +1332,34 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     });
   }
 
+  // 5. 更新滑鼠懸浮提示標籤（含波段低點與累計漲幅）
   for (let i = 0; i < n; i++) {
     const d = alignedDates.at(i);
     if (!metricsMap[d]) continue;
     const tags = [];
     if (greenFlags.at(i)) tags.push('<span style="color:#00e676; font-weight:bold;">● 波段回檔 ≥ 5%</span>');
     if (whiteFlags.at(i)) tags.push('<span style="color:#ffffff; font-weight:bold;">● 連漲後單日急跌 ≥ 5%</span>');
+
+    const rInfo = rallyGainInfo.at(i);
+    if (rInfo) {
+      const pctText = `+${(rInfo.gainPct * 100).toFixed(1)}%`;
+      if (purpleFlags.at(i)) {
+        tags.push(`<span style="color:#e040fb; font-weight:bold;">🔥 高回測風險 >30%（自 ${rInfo.baseDate} 低點累計 ${pctText}）</span>`);
+      } else if (redFlags.at(i)) {
+        tags.push(`<span style="color:#ff5252; font-weight:bold;">⚠️ 漲幅警戒 15%~30%（自 ${rInfo.baseDate} 低點累計 ${pctText}）</span>`);
+      } else if (rInfo.gainPct > 0) {
+        tags.push(`<span style="color:#b2b5be;">📈 自 ${rInfo.baseDate} 低點累計 ${pctText}</span>`);
+      }
+    }
     metricsMap[d].patternTag = tags.join(' ｜ ');
   }
 
-  const addSegments = (flags, color) => {
+  // 6. 主圖同步繪製粗線（依相同覆蓋順序：綠 -> 白 -> 紅 -> 紫）
+  const addSegmentsByType = (targetType, color) => {
     let seg = [];
     for (let i = 0; i < n; i++) {
       const rawV = navArr.at(i);
-      if (flags.at(i) && typeof rawV === 'number') {
+      if (finalDayType.at(i) === targetType && typeof rawV === 'number') {
         seg.push({ time: alignedDates.at(i), value: (rawV / baseNormVal) * 100 });
       } else {
         if (seg.length >= 2) {
@@ -1322,13 +1389,16 @@ function detectAndDrawPatternLines(alignedDates, navArr, baseNormVal, metricsMap
     }
   };
 
-  addSegments(greenFlags, '#00e676');
-  addSegments(whiteFlags, '#ffffff');
+  addSegmentsByType('green',  '#00e676');
+  addSegmentsByType('white',  '#ffffff');
+  addSegmentsByType('red',    '#ff5252');
+  addSegmentsByType('purple', '#e040fb');
 
   if (window.redrawTopHighlightZones) {
     requestAnimationFrame(() => window.redrawTopHighlightZones());
   }
 }
+
 
 
 function calcRollingZScore(ratioMap, allDates, windowSize) {
