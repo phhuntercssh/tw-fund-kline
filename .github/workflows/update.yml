@@ -41,20 +41,27 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        # ★ 修改處 1：額外安裝 google-genai（不用改 requirements.txt 也能直接用）
+        run: |
+          pip install -r requirements.txt
+          pip install google-genai
 
       - name: Run fetch script
         timeout-minutes: 25
+        # ★ 修改處 2：安全注入 GitHub Secrets 中的 API Key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python -u fetch.py
 
       - name: Commit and push updated data
         if: always()
         run: |
-          git config --local user.email "github-actions[bot]@://github.com"
+          git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
-          git add data.json lightweight-charts.js .nojekyll
+          # ★ 修改處 3：將 latest.json 與 commentary.json 一併加入版本控制
+          git add data.json latest.json commentary.json lightweight-charts.js .nojekyll || true
           if ! git diff --quiet --staged; then
-            git commit -m "Update fund data and chart library $(date +'%Y-%m-%d')"
+            git commit -m "Update fund data and AI summary $(date +'%Y-%m-%d')"
             git pull --rebase -X theirs origin main
             git push
           fi
