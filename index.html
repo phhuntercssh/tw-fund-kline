@@ -412,19 +412,77 @@ const Z2_SIGNAL_FUNDS = [
   
 
       // 保存盤後正式版資料，方便隨時一鍵還原
+      let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
       let officialBackupStruct = null;
+
+      window.autoPrefillMarketData = async function(forceRefresh = false) {
+        const hintEl = document.getElementById('sim-data-hint');
+        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入最新/延遲報價...';
+
+        try {
+          const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
+          const b = dResp.benchmarks || {};
+          const getLast = (obj) => { const ks = Object.keys(obj).sort(); return ks.length ? obj[ks[ks.length - 1]] : ''; };
+
+          if (!simInputCache.twii || forceRefresh) simInputCache.twii = getLast(b['加權指數'] || {});
+          if (!simInputCache.p2330 || forceRefresh) simInputCache.p2330 = getLast(b['台積電(2330)'] || {});
+          if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = getLast(b['00935'] || {});
+          if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = getLast(b['00865B'] || {});
+          simInputCache.sourceHint = '已帶入基準收盤價 (' + (dResp.updated_at ? dResp.updated_at.slice(0, 10) : '最新') + ')';
+
+          const tickers = [
+            { key: 'twii', sym: '%5ETWII', dec: 1 },
+            { key: 'p2330', sym: '2330.TW', dec: 1 },
+            { key: 'p00935', sym: '00935.TW', dec: 2 },
+            { key: 'p00865b', sym: '00865B.TW', dec: 2 }
+          ];
+          let liveCount = 0;
+          await Promise.all(tickers.map(async (t) => {
+            try {
+              const yHost = "https://query1.finance." + "yahoo.com";
+              const targetUrl = yHost + "/v8/finance/chart/" + t.sym + "?interval=1d&range=1d";
+              const pHost = "https://api." + "allorigins.win";
+              const proxyUrl = pHost + "/raw?url=" + encodeURIComponent(targetUrl);
+
+              const res = await fetch(proxyUrl);
+              if (res.ok) {
+                const j = await res.json();
+                const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
+                if (price && !isNaN(price)) {
+                  simInputCache[t.key] = Number(price).toFixed(t.dec);
+                  liveCount++;
+                }
+              }
+            } catch (_) {}
+          }));
+
+          if (liveCount > 0) {
+            simInputCache.sourceHint = '✅ 已自動更新 ' + liveCount + '/4 項 Yahoo 即時/延遲報價（可直接微調）';
+          }
+        } catch (_) {
+          simInputCache.sourceHint = 'ℹ️ 請手動輸入目前看盤報價';
+        }
+
+        if (document.getElementById('sim-twii')) {
+          document.getElementById('sim-twii').value = simInputCache.twii;
+          document.getElementById('sim-2330').value = simInputCache.p2330;
+          document.getElementById('sim-00935').value = simInputCache.p00935;
+          document.getElementById('sim-00865b').value = simInputCache.p00865b;
+          if (hintEl) hintEl.textContent = simInputCache.sourceHint;
+        }
+      };
 
       window.restoreOfficialReport = function() {
         if (!officialBackupStruct) return;
-        aiStruct = JSON.parse(JSON.stringify(officialBackupStruct));
-        const al = aiStruct['4_allocation'] || {};
-        aiRecommendedAlloc = {
+        window.aiStruct = JSON.parse(JSON.stringify(officialBackupStruct));
+        const al = window.aiStruct['4_allocation'] || {};
+        window.aiRecommendedAlloc = {
           fund: Number(al.fund ?? 25),
           etf_00935: Number(al.etf_00935 ?? 25),
           bond_00865B: Number(al.bond_00865B ?? 25),
           cash: Number(al.cash ?? 25)
         };
-        allocState = { ...aiRecommendedAlloc };
+        window.allocState = { ...window.aiRecommendedAlloc };
         const badge = document.getElementById('sim-mode-badge');
         if (badge) badge.remove();
         const tab2Btn = document.querySelector('.ai-nav-btn[data-tab="tab2"]');
@@ -444,9 +502,8 @@ const Z2_SIGNAL_FUNDS = [
         btn.disabled = true;
 
         try {
-          // 首次推演前先備份盤後正式版資料
-          if (!officialBackupStruct && aiStruct) {
-            officialBackupStruct = JSON.parse(JSON.stringify(aiStruct));
+          if (!officialBackupStruct && window.aiStruct) {
+            officialBackupStruct = JSON.parse(JSON.stringify(window.aiStruct));
           }
 
           const dataRes = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
@@ -516,13 +573,13 @@ const Z2_SIGNAL_FUNDS = [
               "主動基金_vs_00935_預估15日Z": z15_fund_935,
               "主動基金_vs_00935_預估40日Z": z40_fund_935
             },
-            "昨日籌碼與位階參考": latestRes.chips_and_macro || (aiStruct ? aiStruct['1_chips'] : {}),
+            "昨日籌碼與位階參考": latestRes.chips_and_macro || (window.aiStruct ? window.aiStruct['1_chips'] : {}),
             "投資人盤中補充觀察": userNote || "無"
           };
 
           const prompt = `你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請根據以下【盤中即時輸入報價】與【本地重算之今日預估 15日/40日/60日 Z-Score】，給出詳盡且可執行的盤中即時量化決策報告（整體內容約 600～1000 字內，請充分說明理由與細節）。
+請根據以下【盤中即時輸入報價】與【本地重算之今日預估 15日/40日/60日 Z-Score】，給出詳盡且可執行的盤中即時量化決策報告（整體內容約 600～1000 字內）。
 嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記或額外文字），包含以下 6 個鍵值：
 
 {
@@ -538,7 +595,7 @@ const Z2_SIGNAL_FUNDS = [
     "z15_avg": ${z15_935_865 ?? 0},
     "z40_avg": ${z40_935_865 ?? 0},
     "z60_avg": ${z60_935_865 ?? 0},
-    "status": "盤中即時狀態標籤（例如：站穩0軸測試中 / 弱勢震盪觀望）"
+    "status": "盤中即時狀態標籤"
   },
   "3_scenarios": [
     {"name": "機率最高劇本名稱", "prob": 50, "desc": "詳細觸發條件與盤勢推演說明（約45字）"},
@@ -554,7 +611,7 @@ const Z2_SIGNAL_FUNDS = [
     "reason": "詳細說明為何調整或維持此比例，以及13:30基金下單截止前的具體建議（約100字）"
   },
   "5_execution": {
-    "action_type": "盤中即時行動指令（例如：維持現狀等待 / 啟動第1批3%試單）",
+    "action_type": "盤中即時行動指令",
     "current_stage": 1,
     "stages": [
       {"step": "第1批 (3%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score進場位置"},
@@ -574,7 +631,7 @@ const Z2_SIGNAL_FUNDS = [
 ${JSON.stringify(simSummary)}`;
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
-          const simEndpoint = `${apiHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(userApiKey)}`;
+          const simEndpoint = apiHost + "/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(userApiKey);
 
           const apiResp = await fetch(simEndpoint, {
             method: 'POST',
@@ -599,18 +656,16 @@ ${JSON.stringify(simSummary)}`;
             newSimStruct['3_scenarios'].sort((a, b) => (b.prob || 0) - (a.prob || 0));
           }
 
-          // ★ 關鍵連動：直接覆寫全局 aiStruct 與四資產比例，套用到前 6 個視覺化按鈕！
-          aiStruct = newSimStruct;
-          const newAl = aiStruct['4_allocation'] || {};
-          aiRecommendedAlloc = {
+          window.aiStruct = newSimStruct;
+          const newAl = window.aiStruct['4_allocation'] || {};
+          window.aiRecommendedAlloc = {
             fund: Number(newAl.fund ?? 25),
             etf_00935: Number(newAl.etf_00935 ?? 25),
             bond_00865B: Number(newAl.bond_00865B ?? 25),
             cash: Number(newAl.cash ?? 25)
           };
-          allocState = { ...aiRecommendedAlloc };
+          window.allocState = { ...window.aiRecommendedAlloc };
 
-          // 在控制台右上角顯示「盤中預測模式」提示與一鍵還原按鈕
           const legendEl = document.querySelector('#ai-strategy-panel .legend-group');
           if (legendEl && !document.getElementById('sim-mode-badge')) {
             const badge = document.createElement('span');
@@ -620,7 +675,6 @@ ${JSON.stringify(simSummary)}`;
             legendEl.prepend(badge);
           }
 
-          // 儲存本次推演狀態提示（切回第 7 頁時依然看得到）
           simInputCache.lastRunHtml = `
             <div style="color:#00e676; font-weight:bold;">
               ✅ 已將盤中推演結果（00935÷00865B 預估 15日Z = ${z15_935_865} ｜ 40日Z = ${z40_935_865}）全面套用至上方 1～6 號視覺化按鈕！
@@ -629,7 +683,6 @@ ${JSON.stringify(simSummary)}`;
               現在點擊「1. 籌碼與位階」至「6. 其他建言/指標」皆為本次盤中預測圖表；若要恢復昨日收盤報告，請點右上角「還原盤後版」。
             </div>`;
 
-          // ★ 自動切換至「2. 多尺度 Z-Score」視覺化圖表檢視結果
           const targetTabBtn = document.querySelector('.ai-nav-btn[data-tab="tab2"]');
           if (targetTabBtn) {
             targetTabBtn.click();
@@ -640,6 +693,7 @@ ${JSON.stringify(simSummary)}`;
           btn.disabled = false;
         }
       };
+
 
 
 
