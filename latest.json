@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08 14:59:20 CST",
+  "updated_at": "2026-12-08 16:02:22 CST",
   "latest_market_date": "2026-12-08",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -948,18 +948,11 @@
   "chips_and_macro": {
     "futures_tx_20d": [
       {
-        "date": "2026-11-10",
-        "foreign_net_oi": -103473,
-        "foreign_chg": 0,
-        "trust_net_oi": 98519,
-        "trust_chg": 0
-      },
-      {
         "date": "2026-11-11",
         "foreign_net_oi": -104271,
-        "foreign_chg": -798,
+        "foreign_chg": 0,
         "trust_net_oi": 101870,
-        "trust_chg": 3351
+        "trust_chg": 0
       },
       {
         "date": "2026-11-12",
@@ -1086,12 +1079,19 @@
         "foreign_chg": 6608,
         "trust_net_oi": 97036,
         "trust_chg": -4487
+      },
+      {
+        "date": "2026-12-08",
+        "foreign_net_oi": -97085,
+        "foreign_chg": -107,
+        "trust_net_oi": 96981,
+        "trust_chg": -55
       }
     ],
     "futures_60d_summary": {
       "foreign_oi_60d_max": -74081,
       "foreign_oi_60d_min": -110584,
-      "foreign_oi_60d_net_chg": -14716
+      "foreign_oi_60d_net_chg": -16019
     },
     "margin_twse_20d": [],
     "margin_60d_summary": {
