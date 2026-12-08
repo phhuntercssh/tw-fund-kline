@@ -644,22 +644,37 @@ const Z2_SIGNAL_FUNDS = [
 ${JSON.stringify(simSummary)}`;
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
-          const simEndpoint = apiHost + "/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(userApiKey);
+          const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
+          let apiJson = null;
+          let lastErrMsg = "API 呼叫失敗";
 
-          const apiResp = await fetch(simEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                maxOutputTokens: 2048,
-                temperature: 0.3
+          for (const mName of modelsToTry) {
+            try {
+              const simEndpoint = apiHost + "/v1beta/models/" + mName + ":generateContent?key=" + encodeURIComponent(userApiKey);
+              const apiResp = await fetch(simEndpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: prompt }] }],
+                  generationConfig: {
+                    maxOutputTokens: 2048,
+                    temperature: 0.3
+                  }
+                })
+              });
+              const tempJson = await apiResp.json();
+              if (apiResp.ok && tempJson.candidates?.[0]?.content?.parts?.[0]?.text) {
+                apiJson = tempJson;
+                break;
+              } else {
+                lastErrMsg = tempJson.error?.message || ("HTTP " + apiResp.status);
               }
-            })
-          });
+            } catch (e) {
+              lastErrMsg = e.message;
+            }
+          }
 
-          const apiJson = await apiResp.json();
-          if (!apiResp.ok) throw new Error(apiJson.error?.message || 'API 呼叫失敗');
+          if (!apiJson) throw new Error(lastErrMsg);
 
           let rawReply = apiJson.candidates?.[0]?.content?.parts?.[0]?.text || '';
           rawReply = rawReply.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
