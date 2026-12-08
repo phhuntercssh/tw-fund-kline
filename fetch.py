@@ -591,12 +591,13 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         print("ℹ️ 未偵測到 GEMINI_API_KEY，跳過生成 commentary.json", flush=True)
         return
 
+    # 檢查是否已有「新版結構化」的同日 AI 評論
     if os.path.exists("commentary.json") and latest_date:
         try:
             with open("commentary.json", "r", encoding="utf-8") as f:
                 old_c = json.load(f)
-            if old_c.get("market_date") == latest_date and old_c.get("commentary"):
-                print(f"ℹ️ {latest_date} 的 AI 評論已存在，略過重複生成", flush=True)
+            if old_c.get("market_date") == latest_date and isinstance(old_c.get("structured"), dict):
+                print(f"ℹ️ {latest_date} 的結構化 AI 策略已存在，略過重複生成", flush=True)
                 return
         except Exception:
             pass
@@ -605,26 +606,62 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         from google import genai
         client = genai.Client(api_key=api_key)
 
-        # 1. 必須先定義 prompt
         prompt = f"""
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請綜合【近 30 日 15日/40日 Z-Score 序列】、【60日/120日宏觀位階百分位】與【近 20 日明細 + 60 日波段法人期貨、大盤融資籌碼】，給出嚴謹、可執行的盤後配置報告（繁體中文，條列式，約 320 字內）：
+請綜合【近 30 日 15日/40日 Z-Score 序列】、【60日/120日宏觀位階百分位】與【近 20 日明細 + 60 日波段法人期貨、大盤融資籌碼】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown ```json 標記或額外文字），包含以下 6 個鍵值：
 
-【機構風控與分析原則】
-1. 籌碼結構與止跌檢驗：檢視 20 日內外資期貨淨未平倉增減（是否處於輪番賣現貨、補空單階段）與 60 日波段融資高點至今減肥幅度（散戶是否洗淨）。
-2. 多尺度走穩與位階確認：結合 120日宏觀百分位（rank_120d_pct）與 30日序列；確認 15日 Z-Score 是否站穩 0 軸不破，以及 40日/60日線是否止跌走平。
-3. 三大劇本機率評估（總和 100%）：【強勢反轉向上 %】／【低檔震盪築底 %】／【輪動補跌破底 %】。
-4. 動態配置比例建議（相對於 25% 預設基準，總和須為 100%）：
-   - 遵循「先動用 00865B 機動調整，極端恐慌（如 40日/60日跌破 -2.0）才動用台幣定存」與「3-3-4 分批建倉」紀律。
-   - 明確給出四項建議水位：【主動式基金 %】、【00935 %】、【00865B %】、【台幣定存 %】，並點名相對強弱最突出的主動基金標的。
-   - 給出明確行動指令（立即微調試單 / 維持現狀等待確認訊號）與具體觸發/停損門檻。
+{{
+  "1_chips": {{
+    "summary": "一句話總結外資期貨、投信動向與大盤融資水位變化（約45字內）",
+    "foreign_oi": "外資期貨淨未平倉口數與增減（例如：-96,900口 (+6,608)）",
+    "trust_oi": "投信期貨淨未平倉口數與增減",
+    "margin": "大盤融資餘額與增減（例如：3,120億 (-18.5億)）",
+    "rank_120d": "120日宏觀位階平均百分位（例如：22.5% 低檔區）"
+  }},
+  "2_zscore": {{
+    "summary": "15日/40日/60日多尺度轉折判讀（約40字內）",
+    "z15_avg": 0.35,
+    "z40_avg": -0.85,
+    "z60_avg": -1.20,
+    "status": "築底止穩測試中"
+  }},
+  "3_scenarios": [
+    {{"name": "低檔震盪築底", "prob": 50, "desc": "15日站穩0軸但40日仍受壓，區間反覆打底"}},
+    {{"name": "強勢反轉向上", "prob": 35, "desc": "外資續補空單且40日Z-Score突破0軸"}},
+    {{"name": "輪動補跌破底", "prob": 15, "desc": "權值股止穩後賣壓轉向中小型基金持股"}}
+  ],
+  "4_allocation": {{
+    "fund": 28,
+    "etf_00935": 27,
+    "bond_00865B": 20,
+    "cash": 25,
+    "top_fund": "野村台灣運籌",
+    "reason": "先動用00865B的5%試單加碼相對強勢主動基金，保留25%定存安全氣囊"
+  }},
+  "5_execution": {{
+    "action_type": "分批試單建倉",
+    "current_stage": 1,
+    "stages": [
+      {{"step": "第1批 (3%)", "trigger": "15日Z-Score站上0軸且外資大補空單", "est_level": "大盤 38,800~39,000 / 15日Z > 0.0"}},
+      {{"step": "第2批 (3%)", "trigger": "15日Z-Score回測0~+0.3不破確認走穩", "est_level": "回測15MA有守 / 40日Z > -0.5"}},
+      {{"step": "第3批 (4%)", "trigger": "40日Z-Score正式突破0軸確認趨勢翻多", "est_level": "站穩40MA / 40日Z > +0.1"}}
+    ],
+    "stop_loss": "15日Z-Score跌破 -1.5 且 40日Z-Score跌破 -2.0 時退回防禦配置"
+  }},
+  "6_advice": [
+    "觀察指標1：留意台積電止穩後，主動基金÷00935是否出現補跌回測",
+    "觀察指標2：融資餘額需持續瘦身，避免散戶過早進場攤平",
+    "其他建言：目前台幣定存25%維持不動，僅在系統性恐慌時啟用"
+  ]
+}}
+
+【注意】3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項數字總和必須為 100。
 
 【今日完整量化與籌碼數據（基準日：{latest_date}）】
 {json.dumps(full_snapshot, ensure_ascii=False)}
 """
 
-        # 2. 再依序嘗試可用模型生成評論
         response = None
         for model_name in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"):
             try:
@@ -633,7 +670,7 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
                     contents=prompt,
                 )
                 if response and response.text:
-                    print(f"✅ 成功使用模型 {model_name} 生成評論！", flush=True)
+                    print(f"✅ 成功使用模型 {model_name} 生成結構化策略！", flush=True)
                     break
             except Exception as model_err:
                 print(f"⚠️ 嘗試模型 {model_name} 失敗: {model_err}", flush=True)
@@ -641,16 +678,26 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         if not response or not response.text:
             raise RuntimeError("所有備援模型皆無法取得回應")
 
-        # 3. 寫入 commentary.json
+        raw_json_str = response.text.strip()
+        # 清除可能殘留的 markdown 程式碼區塊標記
+        raw_json_str = re.sub(r"^```(?:json)?\s*", "", raw_json_str)
+        raw_json_str = re.sub(r"\s*```$", "", raw_json_str)
+        structured_data = json.loads(raw_json_str)
+
+        # 強制確保 3_scenarios 依照機率由高到低排序
+        if "3_scenarios" in structured_data and isinstance(structured_data["3_scenarios"], list):
+            structured_data["3_scenarios"].sort(key=lambda x: x.get("prob", 0), reverse=True)
+
         with open("commentary.json", "w", encoding="utf-8") as f:
             json.dump({
                 "updated_at": tw_now,
                 "market_date": latest_date,
-                "commentary": response.text.strip()
+                "structured": structured_data
             }, f, ensure_ascii=False, indent=2)
-        print("✅ 已產出多尺度機構級 25% 基準動態配置 commentary.json！", flush=True)
+        print("✅ 已產出 6 大模組結構化 commentary.json！", flush=True)
     except Exception as e:
-        print(f"⚠️ AI 評論生成失敗: {e}", flush=True)
+        print(f"⚠️ AI 結構化策略生成失敗: {e}", flush=True)
+
 
 
 
