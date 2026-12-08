@@ -647,11 +647,9 @@ ${JSON.stringify(simSummary)}`;
 
     (function initAIStrategyDashboard() {
       let currentTab = 'tab1';
-      let aiStruct = null;
-      // 四大資產即時調整狀態（總和嚴格鎖定 100%）
-      let allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
-      let aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
-
+      window.aiStruct = null;
+      window.allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+      window.aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
 
       // 記憶盤中輸入數值（切換分頁不再清空）
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '' };
