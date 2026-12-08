@@ -501,7 +501,7 @@ const Z2_SIGNAL_FUNDS = [
 
           const prompt = `你是一位機構法人量化交易策略師。投資人預設配置為【主動基金25% / 00935 25% / 00865B 25% / 定存25%】。
 請根據以下盤中即時推算的「今日預估 15日/40日 Z-Score 變化」與昨日基準，給出簡短、果斷的盤中即時操作建議（約180字內，勿用Markdown星號，分3點條列：1.預估Z-Score轉折變化、2.是否觸發3-3-4進場或停損門檻、3.今日收盤前具體調整動作）：
-${JSON.stringify(simSummary, ensure_ascii=False)}`;
+${JSON.stringify(simSummary)}`;
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
           const simEndpoint = `${apiHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(userApiKey)}`;
