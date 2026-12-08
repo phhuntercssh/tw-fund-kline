@@ -416,13 +416,15 @@ const Z2_SIGNAL_FUNDS = [
         const input = prompt('請輸入您的 Gemini API Key（僅儲存在本機瀏覽器，絕不會上傳至 GitHub）：', cur);
         if (input !== null) {
           localStorage.setItem('user_gemini_api_key', input.trim());
-          renderTabContent();
+          // 自動點擊「7. 盤中即時推演」按鈕重新整理畫面狀態
+          const tab7Btn = document.querySelector('.ai-nav-btn[data-tab="tab7"]');
+          if (tab7Btn) tab7Btn.click();
         }
       };
 
       window.runIntradaySimulation = async function() {
-        const apiKey = localStorage.getItem('user_gemini_api_key');
-        if (!apiKey) {
+        const userApiKey = localStorage.getItem('user_gemini_api_key');
+        if (!userApiKey) {
           alert('請先點擊右上角「設定本機 API Key」貼上您的 Gemini API Key！');
           return;
         }
@@ -433,15 +435,19 @@ const Z2_SIGNAL_FUNDS = [
         btn.disabled = true;
 
         try {
-          // 1. 讀取 data.json 與 latest.json 取得最新歷史基準
-          const [dataRes, latestRes] = await Promise.all([
-            fetch('./data.json?t=' + Date.now()).then(r => r.json()),
-            fetch('./latest.json?t=' + Date.now()).then(r => r.json()).catch(() => ({}))
-          ]);
+          const dataRes = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
+          let latestRes = {};
+          try {
+            const lr = await fetch('./latest.json?t=' + Date.now());
+            if (lr.ok) latestRes = await lr.json();
+          } catch (_) {}
 
           const bData = dataRes.benchmarks || {};
           const fData = dataRes.funds || {};
-          const getLast = (obj) => { const ks = Object.keys(obj).sort(); return ks.length ? obj[ks[ks.length - 1]] : null; };
+          const getLast = (obj) => {
+            const ks = Object.keys(obj).sort();
+            return ks.length ? obj[ks[ks.length - 1]] : null;
+          };
 
           const prevTwii = getLast(bData['加權指數'] || {});
           const prev2330 = getLast(bData['台積電(2330)'] || {});
@@ -497,11 +503,10 @@ const Z2_SIGNAL_FUNDS = [
 請根據以下盤中即時推算的「今日預估 15日/40日 Z-Score 變化」與昨日基準，給出簡短、果斷的盤中即時操作建議（約180字內，勿用Markdown星號，分3點條列：1.預估Z-Score轉折變化、2.是否觸發3-3-4進場或停損門檻、3.今日收盤前具體調整動作）：
 ${JSON.stringify(simSummary, ensure_ascii=False)}`;
 
-          // 正確的 Gemini API 呼叫端點（放在函式內部，確保能讀取到 apiKey）
           const apiHost = "https://generativelanguage." + "googleapis.com";
-          const endpoint = `${apiHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const simEndpoint = `${apiHost}/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(userApiKey)}`;
 
-          const apiResp = await fetch(endpoint, {
+          const apiResp = await fetch(simEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
