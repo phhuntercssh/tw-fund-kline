@@ -8,78 +8,11 @@ import requests
 import yfinance as yf
 import pandas as pd
 
-def update_twse_tpex_chips_and_margin(data_dict, start_date_str, finmind_token=""):
-    """
-    抓取上市(TAIEX)與上櫃(TPEx)外資、投信買賣超(億元)，
-    以及上市大盤融資餘額(億元)與單日增減(億元)，存入 data_dict["chips_daily"]
-    """
-    headers = {"Authorization": f"Bearer {finmind_token}"} if finmind_token else {}
-    url = "https://finmindtrade.com"
-    chips_daily = data_dict.setdefault("chips_daily", {})
-
-    # 1. 上市 & 上櫃 外資與投信買賣超
-    for market_id, m_label in [("TAIEX", "上市"), ("TPEx", "上櫃")]:
-        try:
-            r = requests.get(url, params={
-                "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
-                "data_id": market_id,
-                "start_date": start_date_str
-            }, headers=headers, timeout=20).json()
-            df = pd.DataFrame(r.get("data", []))
-            if not df.empty:
-                df["net_billion"] = (df["buy"] - df["sell"]) / 1e8
-                for d, grp in df.groupby("date"):
-                    chips_daily.setdefault(d, {})
-                    f_net = grp[grp["name"].str.contains("Foreign_Investor", na=False)]["net_billion"].sum()
-                    t_net = grp[grp["name"].str.contains("Investment_Trust", na=False)]["net_billion"].sum()
-                    chips_daily[d][f"{m_label}_外資買賣超_億"] = round(float(f_net), 2)
-                    chips_daily[d][f"{m_label}_投信買賣超_億"] = round(float(t_net), 2)
-        except Exception as e:
-            print(f"[{m_label}法人買賣超抓取異常]", e)
-
-    # 2. 上市大盤融資餘額(億元)與單日增減(億元)
-    try:
-        rm = requests.get(url, params={
-            "dataset": "TaiwanStockMarginPurchaseShortSale",
-            "data_id": "TAIEX",
-            "start_date": start_date_str
-        }, headers=headers, timeout=20).json()
-        df_m = pd.DataFrame(rm.get("data", []))
-        if not df_m.empty:
-            df_m = df_m.sort_values("date")
-            # FinMind 大盤融資餘額單位為千元 -> 除以 1e5 轉為億元
-            df_m["margin_billion"] = df_m["MarginPurchaseTodayBalance"] / 1e5
-            df_m["margin_diff"] = df_m["margin_billion"].diff().fillna(0)
-            for _, row in df_m.iterrows():
-                d = row["date"]
-                chips_daily.setdefault(d, {})
-                chips_daily[d]["上市融資餘額_億"] = round(float(row["margin_billion"]), 2)
-                chips_daily[d]["上市融資增減_億"] = round(float(row["margin_diff"]), 2)
-    except Exception as e:
-        print("[融資水位抓取異常]", e)
-
-    return chips_daily
-
-def append_daily_ai_history(trade_date, ai_struct, history_path="ai_history.json"):
-    """每日盤後自動將官方 AI 評論累積寫入 ai_history.json，供前端 AI回看 永久讀取"""
-    hist = {}
-    if os.path.exists(history_path):
-        try:
-            with open(history_path, "r", encoding="utf-8") as f:
-                hist = json.load(f)
-        except Exception:
-            hist = {}
-    hist[trade_date] = ai_struct
-    with open(history_path, "w", encoding="utf-8") as f:
-        json.dump(hist, f, ensure_ascii=False, indent=2)
-
-
-
-# 1. 正確下載本地圖表引擎 lightweight-charts.js（供 index.html 載入）
+# 1. 下載本地圖表引擎 lightweight-charts.js（供 index.html 載入）
 if not os.path.exists("lightweight-charts.js") or os.path.getsize("lightweight-charts.js") < 100000:
     cdn_urls = [
-        "https://cloudflare.com",
-        "https://unpkg.com"
+        "https://unpkg.com",
+        "https://jsdelivr.net"
     ]
     for u in cdn_urls:
         try:
@@ -150,9 +83,21 @@ def load_existing_data():
                 return json.load(f)
         except Exception:
             pass
-    return {"funds": {}, "benchmarks": {}}
+    return {"funds": {}, "benchmarks": {}, "chips_daily": {}}
 
 
+def append_daily_ai_history(trade_date, ai_struct, history_path="ai_history.json"):
+    """每日盤後自動將官方 AI 評論累積寫入 ai_history.json，供前端 AI回看 永久讀取"""
+    hist = {}
+    if os.path.exists(history_path):
+        try:
+            with open(history_path, "r", encoding="utf-8") as f:
+                hist = json.load(f)
+        except Exception:
+            hist = {}
+    hist[trade_date] = ai_struct
+    with open(history_path, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False, indent=2)
 def parse_aspnet_hidden(html):
     fields = {}
     for m in re.finditer(r'<input[^>]+type=["\']hidden["\'][^>]*>', html, re.I):
@@ -162,6 +107,7 @@ def parse_aspnet_hidden(html):
         if name_m:
             fields[name_m.group(1)] = val_m.group(1) if val_m else ""
     return fields
+
 
 def init_sitca_session(session):
     url = build_url("https://www." + "sitca.org.tw", ["ROC", "Industry", "IN2106.aspx"], "pid=IN2213_02")
@@ -200,7 +146,6 @@ def query_sitca_single_day(session, url, hidden_fields, corp_id, target_dt, code
                 if len(cells) < 8:
                     continue
 
-                # 檢查表格該列是否有明確標示淨值日期（避免查 4/11 卻回傳 4/10 的舊值）
                 actual_date_iso = d_iso
                 for c_txt in cells:
                     m_slash = re.search(r"(20\d{2})[/\-](\d{2})[/\-](\d{2})", c_txt)
@@ -241,30 +186,27 @@ def query_sitca_single_day(session, url, hidden_fields, corp_id, target_dt, code
     return found_navs, hidden_fields
 
 
-def find_missing_gaps(corp_funds_map):
-    """掃描現有資料中真正的斷層空洞與最新交易日缺口，自動略過週末與國定連假"""
-    yesterday_tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).date() - datetime.timedelta(days=1)
-    gaps = []
+def find_missing_gaps(corp_funds_map, valid_trading_dates):
+    """精準比對台股加權指數真實交易日，只抓真正漏掉的開市日（自動排除週末、春節與國定假日）"""
+    if not valid_trading_dates:
+        return []
+    trading_set = sorted(d for d in valid_trading_dates if d >= START_DATE)
+    missing_dates = set()
+
     for f_name, records in corp_funds_map.items():
         if not records:
-            gaps.append((datetime.date.fromisoformat(START_DATE), yesterday_tw))
+            missing_dates.update(trading_set[-60:])
             continue
-        dates = sorted(records.keys())
-        latest_dt = datetime.date.fromisoformat(dates[-1])
-        if (yesterday_tw - latest_dt).days >= 1:
-            gaps.append((latest_dt + datetime.timedelta(days=1), yesterday_tw))
-        for i in range(1, len(dates)):
-            d1 = datetime.date.fromisoformat(dates[i - 1])
-            d2 = datetime.date.fromisoformat(dates[i])
-            # 連續超過 5 天無淨值才視為真正的漏抓斷層（避免把週末與 3~4 天國定連假當成空洞重複查詢）
-            if (d2 - d1).days >= 6:
-                gaps.append((d1 + datetime.timedelta(days=1), d2 - datetime.timedelta(days=1)))
-    gaps.sort(reverse=True)
-    return gaps
+        earliest_d = min(records.keys())
+        for d in trading_set:
+            if d >= earliest_d and d not in records:
+                missing_dates.add(d)
+
+    return sorted(missing_dates, reverse=True)
 
 
-def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
-    """優先修補中間斷層空洞與最新淨值，空洞修補完後自動接續往 2010 年推進"""
+def backfill_corp_days(session, corp_id, corp_funds_map, valid_trading_dates, max_trading_days=25):
+    """只針對真實交易日缺口查詢，每次最多補 25 個交易日（10秒內完成），觸及成立日自動停止"""
     try:
         url, hidden_fields = init_sitca_session(session)
     except Exception as e:
@@ -274,48 +216,16 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
     code_to_name = {FUNDS[f_name]["code"]: f_name for f_name in corp_funds_map}
     queried_count, hit_days = 0, 0
 
-    gaps = find_missing_gaps(corp_funds_map)
-    for gap_start, gap_end in gaps:
+    # 1. 優先補齊「已知區間內」缺少的真實交易日（含最新交易日）
+    missing_list = find_missing_gaps(corp_funds_map, valid_trading_dates)
+    if missing_list:
+        print(f"    [精準補缺] {corp_id} 發現 {len(missing_list)} 個交易日缺口，本輪最多補 {max_trading_days} 日...", flush=True)
+    for d_iso in missing_list:
         if queried_count >= max_trading_days:
             break
-        print(f"    [修補空洞] {corp_id} 補齊 {gap_start} ~ {gap_end}...", flush=True)
-        cursor_dt = gap_end
-        while cursor_dt >= gap_start and queried_count < max_trading_days:
-            if cursor_dt.weekday() >= 5:
-                cursor_dt -= datetime.timedelta(days=1)
-                continue
-            found_navs, hidden_fields = query_sitca_single_day(
-                session, url, hidden_fields, corp_id, cursor_dt, code_to_name
-            )
-            queried_count += 1
-            if queried_count % 15 == 0:
-                try:
-                    url, hidden_fields = init_sitca_session(session)
-                except Exception:
-                    pass
-            if found_navs:
-                hit_days += 1
-                for f_name, (d_iso, val) in found_navs.items():
-                    corp_funds_map[f_name][d_iso] = val
-                if hit_days % 10 == 1:
-                    sample_str = ", ".join(f"{k}={v}" for k, v in found_navs.items())
-                    print(f"      -> [{cursor_dt}] 命中 ({sample_str})", flush=True)
-            cursor_dt -= datetime.timedelta(days=1)
-            time.sleep(0.2)
-
-    target_start = datetime.date.fromisoformat(START_DATE)
-    earliest_dates = [
-        min(records.keys()) if records else datetime.date.today().strftime("%Y-%m-%d")
-        for records in corp_funds_map.values()
-    ]
-    cursor_dt = datetime.date.fromisoformat(max(earliest_dates)) - datetime.timedelta(days=1)
-
-    while cursor_dt >= target_start and queried_count < max_trading_days:
-        if cursor_dt.weekday() >= 5:
-            cursor_dt -= datetime.timedelta(days=1)
-            continue
+        target_dt = datetime.date.fromisoformat(d_iso)
         found_navs, hidden_fields = query_sitca_single_day(
-            session, url, hidden_fields, corp_id, cursor_dt, code_to_name
+            session, url, hidden_fields, corp_id, target_dt, code_to_name
         )
         queried_count += 1
         if queried_count % 15 == 0:
@@ -325,40 +235,35 @@ def backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120):
                 pass
         if found_navs:
             hit_days += 1
-            for f_name, (d_iso, val) in found_navs.items():
-                corp_funds_map[f_name][d_iso] = val
-            if hit_days % 10 == 1:
-                sample_str = ", ".join(f"{k}={v}" for k, v in found_navs.items())
-                print(f"      -> [{cursor_dt}] 命中 ({sample_str})", flush=True)
-        cursor_dt -= datetime.timedelta(days=1)
-        time.sleep(0.2)
-    print(f"    -> {corp_id} 本輪查詢 {queried_count} 個平日，成功補齊 {hit_days} 個交易日", flush=True)
+            for f_name, (actual_d, val) in found_navs.items():
+                corp_funds_map[f_name][actual_d] = val
+        time.sleep(0.15)
 
-def fetch_twse_openapi_latest(session, stock_no):
-    """透過證交所 OpenAPI 抓取最新一個交易日的個股/ETF收盤價（對海外 IP 最穩定）"""
-    host = "https://openapi." + "twse.com.tw"
-    url = build_url(host, ["v1", "exchangeReport", "STOCK_DAY_ALL"])
-    try:
-        resp = session.get(url, headers=HEADERS, timeout=20)
-        if resp.status_code == 200:
-            items = resp.json()
-            for item in items:
-                if str(item.get("Code", "")).strip() == stock_no:
-                    close_str = str(item.get("ClosingPrice", "")).replace(",", "").strip()
-                    roc_date = str(item.get("Date", "")).strip()
-                    if close_str and close_str != "--" and len(roc_date) == 7:
-                        y_ad = int(roc_date[:3]) + 1911
-                        m_ad = int(roc_date[3:5])
-                        d_ad = int(roc_date[5:7])
-                        d_iso = f"{y_ad:04d}-{m_ad:02d}-{d_ad:02d}"
-                        val = float(close_str)
-                        if val > 0 and d_iso >= START_DATE:
-                            return {d_iso: round(val, 2)}
-    except Exception as e:
-        print(f"    [TWSE OpenAPI異常 {stock_no}] {e}", flush=True)
-    return {}
+    # 2. 若還有剩餘額度，往更早年份推進（若連續 12 個真實交易日無資料＝已達基金成立日，立即停止）
+    trading_set = sorted(d for d in valid_trading_dates if d >= START_DATE)
+    earliest_dates = [min(r.keys()) for r in corp_funds_map.values() if r]
+    if earliest_dates and queried_count < max_trading_days:
+        bound_d = max(earliest_dates)
+        older_dates = [d for d in reversed(trading_set) if d < bound_d]
+        consecutive_misses = 0
+        for d_iso in older_dates:
+            if queried_count >= max_trading_days or consecutive_misses >= 12:
+                break
+            target_dt = datetime.date.fromisoformat(d_iso)
+            found_navs, hidden_fields = query_sitca_single_day(
+                session, url, hidden_fields, corp_id, target_dt, code_to_name
+            )
+            queried_count += 1
+            if found_navs:
+                hit_days += 1
+                consecutive_misses = 0
+                for f_name, (actual_d, val) in found_navs.items():
+                    corp_funds_map[f_name][actual_d] = val
+            else:
+                consecutive_misses += 1
+            time.sleep(0.15)
 
-
+    print(f"    -> {corp_id} 本輪查詢 {queried_count} 個交易日，成功補齊 {hit_days} 日", flush=True)
 def fetch_twse_stock_month(session, stock_no, year, month):
     """向證交所 (TWSE) 與 FinMind 台灣股市 API 補齊指定年月個股/ETF收盤價"""
     parsed = {}
@@ -425,23 +330,17 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
     """抓取基準指數/ETF完整歷史，並透過 TWSE 與 FinMind 補齊最新交易日"""
     result = dict(existing_dict) if existing_dict else {}
     try:
-        df = yf.download(ticker, start=START_DATE, progress=False, auto_adjust=True)
+        # 若已有完整歷史資料，只需抓近 1 個月增量更新（節省大量下載時間）
+        if len(result) > 500:
+            df = yf.download(ticker, period="1mo", progress=False, auto_adjust=True)
+        else:
+            df = yf.download(ticker, start=START_DATE, progress=False, auto_adjust=True)
+
         if df is not None and not df.empty:
             close_series = df["Close"]
             if hasattr(close_series, "columns"):
                 close_series = close_series.iloc[:, 0]
             for idx, val in close_series.items():
-                if val == val and float(val) > 0:
-                    date_str = idx.strftime("%Y-%m-%d")
-                    if date_str >= START_DATE:
-                        result[date_str] = round(float(val), 2)
-
-        df_recent = yf.download(ticker, period="1mo", progress=False, auto_adjust=True)
-        if df_recent is not None and not df_recent.empty:
-            recent_close = df_recent["Close"]
-            if hasattr(recent_close, "columns"):
-                recent_close = recent_close.iloc[:, 0]
-            for idx, val in recent_close.items():
                 if val == val and float(val) > 0:
                     date_str = idx.strftime("%Y-%m-%d")
                     if date_str >= START_DATE:
@@ -455,7 +354,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
                 twse_data = fetch_twse_stock_month(session, stock_no, dt_obj.year, dt_obj.month)
                 if twse_data:
                     result.update(twse_data)
-                time.sleep(0.3)
+                time.sleep(0.2)
 
     except Exception as e:
         print(f"    [基準指標異常 {ticker}] {e}", flush=True)
@@ -468,10 +367,7 @@ def fetch_benchmark_history(session, ticker, existing_dict=None):
 
 
 def clean_and_validate_fund_navs(merged_all, benchmarks_data):
-    """
-    僅清除「連續 2 個交易日以上淨值完全凍結不動」的異常資料，
-    避免誤殺單日持股漲跌互抵、淨值恰好與前日相同的真實淨值，防止陷入「抓了又刪」死循環
-    """
+    """僅清除連續 2 個交易日以上淨值完全凍結不動的異常資料"""
     twii_dict = benchmarks_data.get("加權指數", {})
     for fund_name, nav_map in merged_all.items():
         if not nav_map:
@@ -495,113 +391,167 @@ def clean_and_validate_fund_navs(merged_all, benchmarks_data):
                 del nav_map[d]
 
 
-def save_progress(merged_all, benchmarks_data):
+def save_progress(merged_all, benchmarks_data, chips_daily=None):
     clean_and_validate_fund_navs(merged_all, benchmarks_data)
     output = {
         "updated_at": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S CST"),
         "funds": {name: dict(sorted(merged_all[name].items())) for name in FUNDS},
-        "benchmarks": {name: dict(sorted(benchmarks_data.get(name, {}).items())) for name in BENCHMARKS}
+        "benchmarks": {name: dict(sorted(benchmarks_data.get(name, {}).items())) for name in BENCHMARKS},
+        "chips_daily": dict(sorted((chips_daily or {}).items()))
     }
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
+def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"):
+    """
+    抓取歷史與最新每日：
+    1. 上市(TAIEX) & 上櫃(TPEx) 外資/投信買賣超 (億元)
+    2. 上市(TAIEX) 融資餘額 (億元) & 單日增減 (億元)
+    3. 台指期(TX) 外資/投信 淨未平倉口數 (口)
+    """
+    chips_daily = dict(existing_chips) if existing_chips else {}
+    fm_token = os.environ.get("FINMIND_TOKEN", "").strip()
+    headers = {**HEADERS, **({"Authorization": f"Bearer {fm_token}"} if fm_token else {})}
+    fm_url = build_url("https://api." + "finmindtrade.com", ["api", "v4", "data"])
 
-def fetch_derivatives_and_margin(session, days=20):
-    """抓取近 20 日外資/投信期貨與融資明細，並附帶近 60 日波段累積統計"""
-    tw_now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
-    start_str = (tw_now - datetime.timedelta(days=110)).strftime("%Y-%m-%d")
-    end_str = tw_now.strftime("%Y-%m-%d")
-    fm_url = build_url("https://api." + "finmindtrade.com", ["api", "v4", "data"])    
+    # 若已有歷史資料且包含上市融資餘額，僅抓近 15 天增量更新（速度極快）
+    has_full_hist = len(chips_daily) > 100 and any("上市融資餘額_億" in v for v in list(chips_daily.values())[-5:])
+    if has_full_hist:
+        latest_c = max(chips_daily.keys())
+        inc_dt = datetime.date.fromisoformat(latest_c) - datetime.timedelta(days=15)
+        query_start = inc_dt.strftime("%Y-%m-%d")
+    else:
+        query_start = start_date
 
-    result = {"futures_tx_20d": [], "futures_60d_summary": {}, "margin_twse_20d": [], "margin_60d_summary": {}}
+    # 1. 上市 & 上櫃 外資與投信買賣超 (億元)
+    for m_id, m_label in [("TAIEX", "上市"), ("TPEx", "上櫃")]:
+        try:
+            r = session.get(fm_url, params={
+                "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                "data_id": m_id,
+                "start_date": query_start
+            }, headers=headers, timeout=25)
+            if r.status_code == 200:
+                df = pd.DataFrame(r.json().get("data", []))
+                if not df.empty:
+                    df["net_b"] = (df["buy"] - df["sell"]) / 1e8
+                    for d, grp in df.groupby("date"):
+                        chips_daily.setdefault(d, {})
+                        f_val = grp[grp["name"].str.contains("Foreign_Investor", na=False)]["net_b"].sum()
+                        t_val = grp[grp["name"].str.contains("Investment_Trust", na=False)]["net_b"].sum()
+                        chips_daily[d][f"{m_label}_外資買賣超_億"] = round(float(f_val), 2)
+                        chips_daily[d][f"{m_label}_投信買賣超_億"] = round(float(t_val), 2)
+        except Exception as e:
+            print(f"    [{m_label}法人買賣超異常] {e}", flush=True)
 
-    # 1. 台指期 (TX) 外資與投信淨未平倉口數
+    # 2. 上市大盤 融資餘額 & 單日增減 (億元)
     try:
-        r_fut = session.get(fm_url, params={
+        rm = session.get(fm_url, params={
+            "dataset": "TaiwanStockMarginPurchaseShortSale",
+            "data_id": "TAIEX",
+            "start_date": query_start
+        }, headers=headers, timeout=25)
+        if rm.status_code == 200:
+            df_m = pd.DataFrame(rm.json().get("data", []))
+            if not df_m.empty and "MarginPurchaseTodayBalance" in df_m.columns:
+                df_m = df_m.sort_values("date")
+                # 自動判斷單位量級（千元 -> /1e5；元 -> /1e8），確保得出約 3,000 億元
+                sample_val = float(df_m["MarginPurchaseTodayBalance"].iloc[-1])
+                divisor = 1e8 if sample_val > 1e10 else 1e5
+                df_m["margin_b"] = df_m["MarginPurchaseTodayBalance"] / divisor
+                df_m["margin_chg"] = df_m["margin_b"].diff().fillna(0)
+                for _, row in df_m.iterrows():
+                    d = row["date"]
+                    chips_daily.setdefault(d, {})
+                    chips_daily[d]["上市融資餘額_億"] = round(float(row["margin_b"]), 2)
+                    chips_daily[d]["上市融資增減_億"] = round(float(row["margin_chg"]), 2)
+    except Exception as e:
+        print(f"    [融資水位異常] {e}", flush=True)
+
+    # 3. 台指期(TX) 外資 & 投信 淨未平倉口數
+    try:
+        rf = session.get(fm_url, params={
             "dataset": "TaiwanFuturesInstitutionalInvestors",
             "data_id": "TX",
-            "start_date": start_str,
-            "end_date": end_str
-        }, headers=HEADERS, timeout=15)
-        if r_fut.status_code == 200:
-            rows = r_fut.json().get("data", [])
-            by_date = {}
-            for row in rows:
-                d = row.get("date")
-                inv = row.get("institutional_investors", "")
-                net_oi = int(row.get("long_open_interest_balance_volume", 0)) - int(row.get("short_open_interest_balance_volume", 0))
-                by_date.setdefault(d, {})
-                if "外資" in inv:
-                    by_date[d]["foreign_net_oi"] = net_oi
-                elif "投信" in inv:
-                    by_date[d]["trust_net_oi"] = net_oi
-            all_dates = sorted(by_date.keys())[-60:]
-            if all_dates:
-                f_vals = [by_date[d].get("foreign_net_oi", 0) for d in all_dates]
-                result["futures_60d_summary"] = {
-                    "foreign_oi_60d_max": max(f_vals),
-                    "foreign_oi_60d_min": min(f_vals),
-                    "foreign_oi_60d_net_chg": f_vals[-1] - f_vals[0]
-                }
-            sorted_dates = all_dates[-days:]
-            for i, d in enumerate(sorted_dates):
-                cur = by_date[d]
-                prev = by_date[sorted_dates[i - 1]] if i > 0 else {}
-                f_oi = cur.get("foreign_net_oi", 0)
-                t_oi = cur.get("trust_net_oi", 0)
-                result["futures_tx_20d"].append({
-                    "date": d,
-                    "foreign_net_oi": f_oi,
-                    "foreign_chg": f_oi - prev.get("foreign_net_oi", f_oi) if i > 0 else 0,
-                    "trust_net_oi": t_oi,
-                    "trust_chg": t_oi - prev.get("trust_net_oi", t_oi) if i > 0 else 0,
-                })
+            "start_date": query_start
+        }, headers=headers, timeout=25)
+        if rf.status_code == 200:
+            df_f = pd.DataFrame(rf.json().get("data", []))
+            if not df_f.empty:
+                df_f["net_oi"] = df_f["long_open_interest_balance_volume"] - df_f["short_open_interest_balance_volume"]
+                for d, grp in df_f.groupby("date"):
+                    chips_daily.setdefault(d, {})
+                    f_oi = grp[grp["institutional_investors"].str.contains("外資|Foreign", na=False)]["net_oi"].sum()
+                    t_oi = grp[grp["institutional_investors"].str.contains("投信|Trust", na=False)]["net_oi"].sum()
+                    chips_daily[d]["台指期_外資淨未平倉_口"] = int(f_oi)
+                    chips_daily[d]["台指期_投信淨未平倉_口"] = int(t_oi)
     except Exception as e:
-        print(f"⚠️ 期貨籌碼抓取異常: {e}", flush=True)
-        
+        print(f"    [台指期未平倉異常] {e}", flush=True)
 
-    # 2. 大盤融資融券餘額（直接抓證交所官方 OpenAPI MI_MARGN，最精準且免代號）
-    try:
-        twse_margin_url = build_url("https://openapi." + "twse.com.tw", ["v1", "exchangeReport", "MI_MARGN"])
-        r_mar = session.get(twse_margin_url, headers=HEADERS, timeout=15)
-        if r_mar.status_code == 200:
-            mar_json = r_mar.json()
-            # 尋找大盤總計列（通常為最後一筆或包含「融資金額」/「總計」）
-            total_row = None
-            if isinstance(mar_json, list) and mar_json:
-                for item in mar_json:
-                    item_str = str(item)
-                    if "融資金額" in item_str or "總計" in item_str or "合計" in item_str:
-                        total_row = item
-                if not total_row:
-                    total_row = mar_json[-1]
+    return dict(sorted(chips_daily.items()))
 
-            if total_row:
-                # 證交所 MI_MARGN 融資金額單位為「仟元」，除以 100,000 即為「億元」
-                raw_bal = str(total_row.get("融資今日餘額", total_row.get("MarginPurchaseTodayBalance", "0"))).replace(",", "").strip()
-                raw_prev = str(total_row.get("融資前日餘額", total_row.get("MarginPurchasePreviousDayBalance", "0"))).replace(",", "").strip()
-                raw_short = str(total_row.get("融券今日餘額", total_row.get("ShortSaleTodayBalance", "0"))).replace(",", "").strip()
 
-                if raw_bal.replace(".", "").isdigit():
-                    m_bal_bil = round(float(raw_bal) / 100000.0, 2)
-                    m_prev_bil = round(float(raw_prev) / 100000.0, 2) if raw_prev.replace(".", "").isdigit() else m_bal_bil
-                    m_chg_bil = round(m_bal_bil - m_prev_bil, 2)
-                    result["margin_twse_latest"] = {
-                        "margin_bil": m_bal_bil,
-                        "margin_chg_bil": m_chg_bil,
-                        "short_shares": int(float(raw_short)) if raw_short.replace(".", "").isdigit() else 0
-                    }
-                    result["margin_60d_summary"] = {
-                        "latest_margin_bil": m_bal_bil,
-                        "daily_chg_bil": m_chg_bil
-                    }
-                    print(f"  -> 大盤融資餘額: {m_bal_bil} 億元 (單日增減: {m_chg_bil:+.2f} 億)", flush=True)
-    except Exception as e:
-        print(f"⚠️ 證交所大盤融資抓取異常: {e}", flush=True)
+def build_chips_snapshot_from_daily(chips_daily, days=20):
+    """直接從已抓好的 chips_daily 整理近 20 日明細與 60 日波段統計（供 latest.json 與 AI 報告使用）"""
+    result = {
+        "spot_twse_tpex_20d": [],
+        "futures_tx_20d": [],
+        "futures_60d_summary": {},
+        "margin_twse_20d": [],
+        "margin_60d_summary": {}
+    }
+    if not chips_daily:
+        return result
 
+    all_dates = sorted(chips_daily.keys())[-60:]
+    recent_dates = all_dates[-days:]
+
+    # 60日波段期貨與融資統計
+    f_vals = [chips_daily[d]["台指期_外資淨未平倉_口"] for d in all_dates if "台指期_外資淨未平倉_口" in chips_daily[d]]
+    if f_vals:
+        result["futures_60d_summary"] = {
+            "foreign_oi_60d_max": max(f_vals),
+            "foreign_oi_60d_min": min(f_vals),
+            "foreign_oi_60d_net_chg": f_vals[-1] - f_vals[0]
+        }
+
+    m_vals = [chips_daily[d]["上市融資餘額_億"] for d in all_dates if "上市融資餘額_億" in chips_daily[d]]
+    if m_vals:
+        result["margin_60d_summary"] = {
+            "margin_60d_max_billion": max(m_vals),
+            "margin_60d_min_billion": min(m_vals),
+            "margin_from_60d_high_chg": round(m_vals[-1] - max(m_vals), 2)
+        }
+
+    # 近 20 日明細
+    for i, d in enumerate(recent_dates):
+        cur = chips_daily[d]
+        prev = chips_daily[recent_dates[i - 1]] if i > 0 else {}
+
+        result["spot_twse_tpex_20d"].append({
+            "date": d,
+            "twse_foreign_b": cur.get("上市_外資買賣超_億", 0),
+            "twse_trust_b": cur.get("上市_投信買賣超_億", 0),
+            "tpex_foreign_b": cur.get("上櫃_外資買賣超_億", 0),
+            "tpex_trust_b": cur.get("上櫃_投信買賣超_億", 0)
+        })
+
+        f_oi = cur.get("台指期_外資淨未平倉_口", 0)
+        t_oi = cur.get("台指期_投信淨未平倉_口", 0)
+        result["futures_tx_20d"].append({
+            "date": d,
+            "foreign_net_oi": f_oi,
+            "foreign_chg": f_oi - prev.get("台指期_外資淨未平倉_口", f_oi) if i > 0 else 0,
+            "trust_net_oi": t_oi,
+            "trust_chg": t_oi - prev.get("台指期_投信淨未平倉_口", t_oi) if i > 0 else 0
+        })
+
+        result["margin_twse_20d"].append({
+            "date": d,
+            "margin_balance_b": cur.get("上市融資餘額_億", 0),
+            "margin_diff_b": cur.get("上市融資增減_億", 0)
+        })
 
     return result
-
-
 def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
     """計算比值 (A / B) 的 15/40/60/120日 Z-Score，並附帶 120日宏觀位階百分位"""
     common_dates = sorted(set(series_a.keys()) & set(series_b.keys()))
@@ -636,8 +586,8 @@ def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
     return res
 
 
-def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
-    """整合多尺度 Z-Score (30日明細 + 120日宏觀位階) + 期貨融資籌碼，產出法人 25% 基準動態配置建議"""
+def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None):
+    """整合多尺度 Z-Score (30日明細 + 120日宏觀位階) + 上市櫃現貨/期貨/融資籌碼，產出法人 25% 基準動態配置建議"""
     tw_now = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S CST")
 
     pairs_to_track = {}
@@ -650,7 +600,7 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         benchmarks_out.get("00935", {}), benchmarks_out.get("00865B", {}), last_n=30
     )
 
-    chips_data = fetch_derivatives_and_margin(session, days=20)
+    chips_data = build_chips_snapshot_from_daily(chips_daily, days=20)
     latest_date = pairs_to_track["00935 ÷ 00865B"].get("latest_date")
 
     full_snapshot = {
@@ -662,21 +612,39 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
     }
     with open("latest.json", "w", encoding="utf-8") as f:
         json.dump(full_snapshot, f, ensure_ascii=False, indent=2)
-    print("✅ 已產出 latest.json（多尺度 Z-Score 與籌碼完整快照）", flush=True)
+    print("✅ 已產出 latest.json（多尺度 Z-Score 與上市櫃籌碼/融資完整快照）", flush=True)
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         print("ℹ️ 未偵測到 GEMINI_API_KEY，跳過生成 commentary.json", flush=True)
         return
 
-    # 檢查是否已有「新版結構化」的同日 AI 評論
+    # 檢查是否已有同日新版結構化 AI 評論（若有則確保同步寫入 ai_history.json 後略過重複呼叫）
     if os.path.exists("commentary.json") and latest_date:
         try:
             with open("commentary.json", "r", encoding="utf-8") as f:
                 old_c = json.load(f)
             if old_c.get("market_date") == latest_date and isinstance(old_c.get("structured"), dict):
-                print(f"ℹ️ {latest_date} 的結構化 AI 策略已存在，略過重複生成", flush=True)
+                append_daily_ai_history(latest_date, old_c["structured"], history_path="ai_history.json")
+                print(f"ℹ️ {latest_date} 的結構化 AI 策略已存在並同步至 ai_history.json，略過重複生成", flush=True)
                 return
+        except Exception:
+            pass
+
+    # 讀取前 3 個交易日的歷史評論作為策略延續參考
+    past_3_days_context = []
+    if os.path.exists("ai_history.json") and latest_date:
+        try:
+            with open("ai_history.json", "r", encoding="utf-8") as f:
+                hist_all = json.load(f)
+            prev_dates = sorted(d for d in hist_all.keys() if d < latest_date)[-3:]
+            for pd_str in prev_dates:
+                past_3_days_context.append({
+                    "date": pd_str,
+                    "allocation": hist_all[pd_str].get("4_allocation", {}),
+                    "action": hist_all[pd_str].get("5_execution", {}).get("action_type", ""),
+                    "zscore_summary": hist_all[pd_str].get("2_zscore", {}).get("summary", "")
+                })
         except Exception:
             pass
 
@@ -687,13 +655,13 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
         prompt = f"""
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請綜合【近 30 日 15日/40日 Z-Score 序列】、【60日/120日宏觀位階百分位】與【近 20 日明細 + 60 日波段法人期貨、大盤融資籌碼】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown ```json 標記或額外文字），包含以下 6 個鍵值：
+請綜合【近 30 日 15日/40日 Z-Score 序列】、【60日/120日宏觀位階百分位】、【近 20 日上市/上櫃外資投信買賣超 + 台指期未平倉 + 大盤融資水位】以及【前 3 個交易日歷史配置紀錄】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown ```json 標記或額外文字），包含以下 6 個鍵值：
 
 {{
   "1_chips": {{
-    "summary": "綜合外資期貨補空單力道與大盤融資是否有效減肥（區分散戶接刀或籌碼洗淨）",
-    "foreign_oi": "外資期貨淨未平倉口數與增減（例如：-96,900口 (+6,608)）",
-    "trust_oi": "投信期貨淨未平倉口數與增減",
+    "summary": "綜合上市/上櫃外資投信買賣超、外資期貨補空單力道與大盤融資水位是否有效減肥",
+    "foreign_oi": "外資上市/上櫃買賣超(億)與台指期淨未平倉口數（例如：上市-85億/上櫃+12億；期貨-96,900口）",
+    "trust_oi": "投信上市/上櫃買賣超(億)與台指期淨未平倉口數",
     "margin": "大盤融資餘額、單日增減及波段高點至今減幅（例如：3,120億 / 單日-18億 / 波段-120億）",
     "rank_120d": "120日宏觀位階平均百分位（例如：22.5% 低檔區）"
   }},
@@ -736,6 +704,9 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
 
 【注意】3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項數字總和必須為 100。
 
+【前 3 個交易日歷史 AI 策略參考】
+{json.dumps(past_3_days_context, ensure_ascii=False)}
+
 【今日完整量化與籌碼數據（基準日：{latest_date}）】
 {json.dumps(full_snapshot, ensure_ascii=False)}
 """
@@ -757,12 +728,10 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
             raise RuntimeError("所有備援模型皆無法取得回應")
 
         raw_json_str = response.text.strip()
-        # 清除可能殘留的 markdown 程式碼區塊標記
         raw_json_str = re.sub(r"^```(?:json)?\s*", "", raw_json_str)
         raw_json_str = re.sub(r"\s*```$", "", raw_json_str)
         structured_data = json.loads(raw_json_str)
 
-        # 強制確保 3_scenarios 依照機率由高到低排序
         if "3_scenarios" in structured_data and isinstance(structured_data["3_scenarios"], list):
             structured_data["3_scenarios"].sort(key=lambda x: x.get("prob", 0), reverse=True)
 
@@ -773,26 +742,28 @@ def generate_zscore_and_ai_summary(session, merged_all, benchmarks_out):
                 "structured": structured_data
             }, f, ensure_ascii=False, indent=2)
         print("✅ 已產出 6 大模組結構化 commentary.json！", flush=True)
+
+        # 同步累積寫入 ai_history.json，供前端「AI回看」永久讀取
+        if latest_date:
+            append_daily_ai_history(latest_date, structured_data, history_path="ai_history.json")
+            print(f"✅ 已將 {latest_date} 策略同步累積寫入 ai_history.json！", flush=True)
+
     except Exception as e:
         print(f"⚠️ AI 結構化策略生成失敗: {e}", flush=True)
-
-
-
-
-
 def main():
     existing = load_existing_data()
     existing_funds = existing.get("funds", {})
     existing_benchmarks = existing.get("benchmarks", {})
+    chips_daily = existing.get("chips_daily", {})
     session = requests.Session()
 
-    # 1. 先更新大盤與 ETF 基準指標
+    # 1. 先更新大盤與 ETF 基準指標（增量更新，數秒完成）
     benchmarks_out = dict(existing_benchmarks)
     for name, ticker in BENCHMARKS.items():
         print(f"Fetching benchmark: {name} ({ticker})...", flush=True)
         benchmarks_out[name] = fetch_benchmark_history(session, ticker, existing_benchmarks.get(name, {}))
 
-    save_progress(existing_funds, benchmarks_out)
+    save_progress(existing_funds, benchmarks_out, chips_daily)
     print("  -> 已即時將最新指數與台積電寫入 data.json", flush=True)
 
     # 2. 載入現有基金資料並清除異常淨值區間
@@ -810,8 +781,9 @@ def main():
         }
 
     clean_and_validate_fund_navs(merged_all, benchmarks_out)
+    valid_trading_dates = list(benchmarks_out.get("加權指數", {}).keys())
 
-    # 3. 依投信分組執行 SITCA 官方修補空洞＋歷史回補
+    # 3. 依投信分組執行 SITCA 官方精準補缺（僅查台股真實交易日，每輪上限 25 日）
     corps = {}
     for name, info in FUNDS.items():
         corp_id = info["sitca_corp"]
@@ -819,8 +791,8 @@ def main():
 
     for corp_id, corp_funds_map in corps.items():
         print(f"Processing SITCA corp {corp_id}...", flush=True)
-        backfill_corp_days(session, corp_id, corp_funds_map, max_trading_days=120)
-        save_progress(merged_all, benchmarks_out)
+        backfill_corp_days(session, corp_id, corp_funds_map, valid_trading_dates, max_trading_days=25)
+        save_progress(merged_all, benchmarks_out, chips_daily)
         print(f"  -> 已即時保存 {corp_id} 進度至 data.json", flush=True)
 
     for name in FUNDS:
@@ -830,10 +802,17 @@ def main():
             last_d = dates[-1]
             print(f"  -> {name} 目前總筆數: {len(dates)} 筆 ({first_d} ~ {last_d})", flush=True)
 
-    save_progress(merged_all, benchmarks_out)
-    generate_zscore_and_ai_summary(session, merged_all, benchmarks_out)
-    print("Successfully updated data.json, latest.json & commentary.json!", flush=True)
+    # 4. 抓取上市櫃外資投信買賣超、大盤融資餘額與增減、台指期未平倉口數
+    print("Fetching TWSE/TPEx institutional chips, margin & futures OI...", flush=True)
+    chips_daily = update_all_chips_daily(session, chips_daily, start_date="2023-01-01")
+    save_progress(merged_all, benchmarks_out, chips_daily)
+
+    # 5. 產出多尺度 Z-Score、籌碼快照、AI 結構化報告並同步累積至 ai_history.json
+    generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily)
+    print("Successfully updated data.json, latest.json, commentary.json & ai_history.json!", flush=True)
 
 
 if __name__ == "__main__":
     main()
+
+
