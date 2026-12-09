@@ -204,7 +204,7 @@
     </div>
 
     <!-- 單行橫向滿寬度 6 顆按鈕列 -->
-    <div id="ai-tab-bar" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 10px 14px 4px 14px; width: 100%; box-sizing: border-box;">
+    <div id="ai-tab-bar" style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; padding: 10px 14px 4px 14px; width: 100%; box-sizing: border-box;">
       <button type="button" class="ai-nav-btn active" data-tab="tab1">籌碼與位階</button>
       <button type="button" class="ai-nav-btn" data-tab="tab2">多維ZScore</button>
       <button type="button" class="ai-nav-btn" data-tab="tab3">劇本機率</button>
@@ -212,6 +212,7 @@
       <button type="button" class="ai-nav-btn" data-tab="tab5">建倉/停損</button>
       <button type="button" class="ai-nav-btn" data-tab="tab6">建言/指標</button>
       <button type="button" class="ai-nav-btn" data-tab="tab7" style="border-color:#ffd54f; color:#ffd54f;">⚡即時推演</button>      
+      <button type="button" class="ai-nav-btn" data-tab="tab8" style="border-color:#00e5ff; color:#00e5ff;">📜 AI回看</button>
     </div>
 
     <!-- 內容顯示視窗 -->
@@ -517,6 +518,321 @@ const Z2_SIGNAL_FUNDS = [
         if (statusEl) { statusEl.textContent = '✅ 儲存成功！'; statusEl.style.color = '#00e676'; }
       };
 
+
+
+      // 1. 金鑰儲存（儲存後整行自動隱藏）
+      window.saveInlineGeminiKey = function() {
+        const inp = document.getElementById('input-gemini-key');
+        if (!inp) return;
+        const val = inp.value.trim();
+        if (!val) {
+          localStorage.removeItem('user_gemini_api_key');
+          return;
+        }
+        localStorage.setItem('user_gemini_api_key', val);
+        const bar = document.getElementById('api-key-bar');
+        if (bar) bar.style.display = 'none';
+      };
+
+      window.toggleApiKeyBar = function() {
+        const bar = document.getElementById('api-key-bar');
+        if (bar) bar.style.display = (bar.style.display === 'none') ? 'flex' : 'none';
+      };
+
+      // 2. 讀取合併後的 AI 評論歷史庫（repo 的 ai_history.json + 本機 localStorage）
+      window.loadAiHistoryStore = async function() {
+        let repoHist = {};
+        try {
+          const r = await fetch('./ai_history.json?t=' + Date.now());
+          if (r.ok) repoHist = await r.json();
+        } catch (_) {}
+        const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
+        return { ...repoHist, ...localHist };
+      };
+
+      // 3. 渲染歷史評論清單，並支援點擊「套用檢視」或「刪除本機紀錄」
+      window.renderAiHistoryList = async function() {
+        const listBox = document.getElementById('hist-list-box');
+        if (!listBox) return;
+        const store = await window.loadAiHistoryStore();
+        const dates = Object.keys(store).sort().reverse();
+        if (!dates.length) {
+          listBox.innerHTML = '<div style="color:#9db2bf; padding:6px;">尚無歷史評論紀錄，請在上方選擇交易日點擊「⚡ 發動該日評論並寫入」。</div>';
+          return;
+        }
+        // 自動帶入預設回測區段（最早日 ~ 最新日）
+        const btStart = document.getElementById('bt-start-date');
+        const btEnd = document.getElementById('bt-end-date');
+        if (btStart && !btStart.value) btStart.value = dates[dates.length - 1];
+        if (btEnd && !btEnd.value) btEnd.value = dates[0];
+
+        listBox.innerHTML = dates.map(d => {
+          const item = store[d] || {};
+          const al = item['4_allocation'] || {};
+          const z2 = item['2_zscore'] || {};
+          const act = item['5_execution']?.action_type || '觀望';
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 4px; border-bottom:1px solid #2a2e39; gap:8px;">
+              <div>
+                <span style="color:#00e5ff; font-weight:bold;">${d}</span>
+                <span style="color:#ffd54f; margin-left:6px;">[${act}]</span>
+                <span style="color:#cfd8dc; margin-left:6px;">配置：主動${al.fund ?? 25}% / 00935:${al.etf_00935 ?? 25}% / 債:${al.bond_00865B ?? 25}% / 現金:${al.cash ?? 25}%</span>
+                <span style="color:#9db2bf; margin-left:6px;">(15日Z: ${z2.z15_avg ?? '-'})</span>
+              </div>
+              <div style="display:flex; gap:5px; flex-shrink:0;">
+                <button type="button" class="alloc-btn" style="font-size:11px; padding:2px 8px;" onclick="applyHistoryDayToView('${d}')">👁️ 檢視圖表</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      };
+
+      // 點擊某一日歷史紀錄，套用到上方 1～6 號視覺化模組檢視
+      window.applyHistoryDayToView = async function(targetDate) {
+        const store = await window.loadAiHistoryStore();
+        if (!store[targetDate]) return;
+        if (!officialBackupStruct && window.aiStruct) {
+          officialBackupStruct = JSON.parse(JSON.stringify(window.aiStruct));
+        }
+        window.aiStruct = store[targetDate];
+        const newAl = window.aiStruct['4_allocation'] || {};
+        window.aiRecommendedAlloc = {
+          fund: Number(newAl.fund ?? 25),
+          etf_00935: Number(newAl.etf_00935 ?? 25),
+          bond_00865B: Number(newAl.bond_00865B ?? 25),
+          cash: Number(newAl.cash ?? 25)
+        };
+        window.allocState = { ...window.aiRecommendedAlloc };
+
+        const legendEl = document.querySelector('#ai-strategy-panel .legend-group');
+        if (legendEl) {
+          let badge = document.getElementById('sim-mode-badge');
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.id = 'sim-mode-badge';
+            badge.style.cssText = 'background:#00e5ff22; border:1px solid #00e5ff; color:#00e5ff; padding:2px 8px; border-radius:4px; font-size:11.5px; margin-right:8px;';
+            legendEl.prepend(badge);
+          }
+          badge.innerHTML = `📜 歷史回看：${targetDate} <button type="button" onclick="restoreOfficialReport()" style="background:#00e5ff; color:#000; border:none; border-radius:3px; font-weight:bold; cursor:pointer; margin-left:4px; padding:1px 6px;">還原最新盤後</button>`;
+        }
+        const tab1Btn = document.querySelector('.ai-nav-btn[data-tab="tab1"]');
+        if (tab1Btn) tab1Btn.click();
+      };
+
+      // 匯出 ai_history.json（可覆蓋回 GitHub 專案實現永久跨裝置保存）
+      window.exportAiHistoryJson = async function() {
+        const store = await window.loadAiHistoryStore();
+        const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ai_history.json';
+        a.click();
+      };
+
+      // 4. 指定歷史某一日發動 AI 評論（嚴格防未來函數：絕不讀取 > targetDate 資料）
+      window.runHistoricalDayAI = async function() {
+        const targetDate = document.getElementById('hist-target-date')?.value;
+        if (!targetDate) { alert('請先選擇要發動評論的歷史交易日！'); return; }
+        const userApiKey = localStorage.getItem('user_gemini_api_key');
+        if (!userApiKey) { alert('請先在「⚡即時推演」設定本機 API Key！'); return; }
+
+        const statusBox = document.getElementById('hist-status-box');
+        const btn = document.getElementById('btn-run-hist-ai');
+        statusBox.style.display = 'block';
+        statusBox.innerHTML = `⏳ 正在嚴格截取 <b>${targetDate}</b> 及之前之歷史數據（不偷看未來資料）並生成 AI 評論...`;
+        btn.disabled = true;
+
+        try {
+          const [dataRes, histStore] = await Promise.all([
+            fetch('./data.json?t=' + Date.now()).then(r => r.json()),
+            window.loadAiHistoryStore()
+          ]);
+
+          const sliceByDate = (obj) => {
+            const out = {};
+            Object.keys(obj || {}).sort().forEach(d => { if (d <= targetDate) out[d] = obj[d]; });
+            return out;
+          };
+
+          const b935 = sliceByDate(dataRes.benchmarks?.['00935']);
+          const b865 = sliceByDate(dataRes.benchmarks?.['00865B']);
+          const bTwii = sliceByDate(dataRes.benchmarks?.['加權指數']);
+          const fSample = sliceByDate(dataRes.funds?.['野村優質(累積)']);
+          const chipsSlice = sliceByDate(dataRes.chips_daily);
+
+          const validDates = Object.keys(b935).sort();
+          if (!validDates.includes(targetDate)) {
+            throw new Error(`${targetDate} 非交易日或無該日收盤數據（請選擇交易日）`);
+          }
+
+          const calcZ = (arr, win) => {
+            if (arr.length < win) return null;
+            const sl = arr.slice(-win);
+            const m = sl.reduce((a, b) => a + b, 0) / win;
+            const s = Math.sqrt(sl.reduce((a, b) => a + (b - m) ** 2, 0) / win);
+            return s > 1e-9 ? Number(((sl[sl.length - 1] - m) / s).toFixed(2)) : 0;
+          };
+
+          const ratio935_865 = validDates.map(d => b935[d] / (b865[d] || 1));
+          const fDates = Object.keys(fSample).sort();
+          const ratioFund_935 = fDates.map(d => fSample[d] / (b935[d] || 1));
+
+          const z15 = calcZ(ratio935_865, 15);
+          const z40 = calcZ(ratio935_865, 40);
+          const z60 = calcZ(ratio935_865, 60);
+
+          // 嚴格只取 targetDate 之前最近 3 個交易日的 AI 評論作為歷史上下文
+          const pastReviewDates = Object.keys(histStore).filter(d => d < targetDate).sort().slice(-3);
+          const pastReviewsContext = pastReviewDates.map(d => ({
+            date: d,
+            allocation: histStore[d]['4_allocation'],
+            action: histStore[d]['5_execution']?.action_type,
+            zscore_summary: histStore[d]['2_zscore']?.summary
+          }));
+
+          const pitPayload = {
+            "評估基準日": targetDate,
+            "當日收盤價": {
+              "加權指數": bTwii[targetDate],
+              "00935": b935[targetDate],
+              "00865B": b865[targetDate],
+              "主動基金樣本": fSample[targetDate]
+            },
+            "當日多維ZScore": {
+              "00935_vs_00865B_15日Z": z15,
+              "00935_vs_00865B_40日Z": z40,
+              "00935_vs_00865B_60日Z": z60,
+              "主動基金_vs_00935_15日Z": calcZ(ratioFund_935, 15),
+              "主動基金_vs_00935_40日Z": calcZ(ratioFund_935, 40)
+            },
+            "當日上市櫃籌碼與融資水位": chipsSlice[targetDate] || "無當日籌碼明細",
+            "前3個交易日AI評論紀錄": pastReviewsContext
+          };
+
+          const prompt = `你是一位機構法人投資委員會的量化策略專員。
+投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
+請根據以下【基準日 ${targetDate} 當下已知數據】與【前 3 個交易日 AI 評論】，給出該日收盤後的量化決策報告（約 600～900 字內）。
+嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記），包含 1_chips、2_zscore（含 z15_avg: ${z15 ?? 0}, z40_avg: ${z40 ?? 0}, z60_avg: ${z60 ?? 0}）、3_scenarios、4_allocation（fund, etf_00935, bond_00865B, cash 總和100）、5_execution、6_advice 六個鍵值：
+${JSON.stringify(pitPayload)}`;
+
+          const apiHost = "https://generativelanguage." + "googleapis.com";
+          const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
+          let apiJson = null;
+          let lastErr = "API 呼叫失敗";
+
+          for (const mName of modelsToTry) {
+            try {
+              const resp = await fetch(`${apiHost}/v1beta/models/${mName}:generateContent?key=${encodeURIComponent(userApiKey)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048, temperature: 0.3 } })
+              });
+              const j = await resp.json();
+              if (resp.ok && j.candidates?.[0]?.content?.parts?.[0]?.text) { apiJson = j; break; }
+              lastErr = j.error?.message || ("HTTP " + resp.status);
+            } catch (e) { lastErr = e.message; }
+          }
+          if (!apiJson) throw new Error(lastErr);
+
+          let raw = apiJson.candidates[0].content.parts[0].text
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const parsedStruct = JSON.parse(raw);
+
+          // 寫入本機持久化儲存
+          const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
+          localHist[targetDate] = parsedStruct;
+          localStorage.setItem('ai_strategy_history_v1', JSON.stringify(localHist));
+
+          statusBox.innerHTML = `<span style="color:#00e676;">✅ 已完成 <b>${targetDate}</b> 無未來函數 AI 評論並寫入保存！可點擊下方「👁️ 檢視圖表」或執行區段績效回測。</span>`;
+          renderAiHistoryList();
+        } catch (err) {
+          statusBox.innerHTML = `<span style="color:#ff5252;">⚠️ 執行失敗：${err.message}</span>`;
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
+      // 5. 區段績效回測（計算 startDate ~ endDate 真實報酬率 vs 等權重基準 vs 00935）
+      window.runRangeBacktestUI = async function() {
+        const startDate = document.getElementById('bt-start-date')?.value;
+        const endDate = document.getElementById('bt-end-date')?.value;
+        const statusBox = document.getElementById('hist-status-box');
+        if (!startDate || !endDate || startDate >= endDate) {
+          alert('請選擇正確的回測起始日與結束日（起始日需早於結束日）！');
+          return;
+        }
+        statusBox.style.display = 'block';
+        statusBox.innerHTML = '⏳ 正在計算區段逐日資產淨值與最大回撤...';
+
+        const [dataRes, histStore] = await Promise.all([
+          fetch('./data.json?t=' + Date.now()).then(r => r.json()),
+          window.loadAiHistoryStore()
+        ]);
+        const b935 = dataRes.benchmarks?.['00935'] || {};
+        const b865 = dataRes.benchmarks?.['00865B'] || {};
+        const fSample = dataRes.funds?.['野村優質(累積)'] || {};
+
+        const dates = Object.keys(b935).sort().filter(d => d >= startDate && d <= endDate);
+        if (dates.length < 2) {
+          statusBox.innerHTML = '⚠️ 該區段內交易日不足 2 天，無法計算績效。';
+          return;
+        }
+
+        let navAi = 100, navBench = 100, nav935 = 100;
+        let currentAlloc = { fund: 0.25, etf_00935: 0.25, bond_00865B: 0.25, cash: 0.25 };
+        let peakAi = 100, maxDdAi = 0;
+        let activeSignalDays = 0;
+
+        for (let i = 1; i < dates.length; i++) {
+          const prevD = dates[i - 1], curD = dates[i];
+          // 嚴格使用前一日收盤後生成的 AI 配置決定今日報酬
+          if (histStore[prevD] && histStore[prevD]['4_allocation']) {
+            const al = histStore[prevD]['4_allocation'];
+            currentAlloc = {
+              fund: (al.fund ?? 25) / 100,
+              etf_00935: (al.etf_00935 ?? 25) / 100,
+              bond_00865B: (al.bond_00865B ?? 25) / 100,
+              cash: (al.cash ?? 25) / 100
+            };
+            activeSignalDays++;
+          }
+          const rFund = (fSample[curD] && fSample[prevD]) ? (fSample[curD] / fSample[prevD] - 1) : 0;
+          const r935 = (b935[curD] / b935[prevD]) - 1;
+          const r865 = (b865[curD] / b865[prevD]) - 1;
+          const rCash = 0.015 / 252;
+
+          const dayRetAi = currentAlloc.fund * rFund + currentAlloc.etf_00935 * r935 + currentAlloc.bond_00865B * r865 + currentAlloc.cash * rCash;
+          const dayRetBench = 0.25 * rFund + 0.25 * r935 + 0.25 * r865 + 0.25 * rCash;
+
+          navAi *= (1 + dayRetAi);
+          navBench *= (1 + dayRetBench);
+          nav935 *= (1 + r935);
+          if (navAi > peakAi) peakAi = navAi;
+          const dd = (navAi - peakAi) / peakAi;
+          if (dd < maxDdAi) maxDdAi = dd;
+        }
+
+        const retAi = (navAi - 100).toFixed(2);
+        const retBench = (navBench - 100).toFixed(2);
+        const ret935 = (nav935 - 100).toFixed(2);
+        const alpha = (navAi - navBench).toFixed(2);
+
+        statusBox.innerHTML = `
+          <div style="font-weight:bold; color:#00e676; margin-bottom:4px;">📊 回測區間：${dates[0]} ～ ${dates[dates.length - 1]}（共 ${dates.length} 交易日，含 AI 調倉訊號 ${activeSignalDays} 日）</div>
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; background:#1e222d; padding:6px 10px; border-radius:4px;">
+            <div>AI 動態配置報酬：<b style="color:${retAi >= 0 ? '#00e676' : '#ff5252'};">${retAi}%</b></div>
+            <div>等權重基準 (25%x4)：<b>${retBench}%</b></div>
+            <div>超額報酬 (Alpha)：<b style="color:${alpha >= 0 ? '#ffd54f' : '#ff5252'};">${alpha >= 0 ? '+' : ''}${alpha}%</b></div>
+            <div>AI 策略最大回撤：<b style="color:#ff8a80;">${(maxDdAi * 100).toFixed(2)}%</b>（00935買進持有：${ret935}%）</div>
+          </div>`;
+      };
+
+  
+
+
+  
       window.runIntradaySimulation = async function() {
         const inpEl = document.getElementById('input-gemini-key');
         const userApiKey = (inpEl && inpEl.value.trim()) ? inpEl.value.trim() : (localStorage.getItem('user_gemini_api_key') || '');
@@ -958,20 +1274,22 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = `<ul style="margin:4px 0; padding-left:20px; color:#e0e3eb;">${lis}</ul>`;
         }
           
-        // 7. 盤中即時沙盤推演（自動預填最新/延遲報價 + 記憶輸入不清空 + 內嵌金鑰框）
+        // 7. 盤中即時沙盤推演（API Key 儲存後整行自動隱藏）
         else if (currentTab === 'tab7') {
           const savedKey = localStorage.getItem('user_gemini_api_key') || '';
           bodyEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <span id="sim-data-hint" style="font-size:12.5px; color:#ffd54f;">${simInputCache.sourceHint || '⏳ 正在自動帶入最新/延遲報價...'}</span>
-              <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="autoPrefillMarketData(true)">🔄 重新抓取報價</button>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="toggleApiKeyBar()">🔑 ${savedKey ? '重設金鑰' : '設定金鑰'}</button>
+                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="autoPrefillMarketData(true)">🔄 重新抓取報價</button>
+              </div>
             </div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; background:#1e222d; padding:6px 10px; border-radius:4px; border:1px solid #363a45;">
+            <div id="api-key-bar" style="display:${savedKey ? 'none' : 'flex'}; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; background:#1e222d; padding:6px 10px; border-radius:4px; border:1px solid #363a45;">
               <span style="font-size:11.5px; color:#9db2bf;">🔑 本機 API Key：</span>
               <input id="input-gemini-key" type="password" value="${savedKey}" placeholder="貼上 AIza... 開頭的 Gemini API Key" style="flex:1; min-width:180px; background:#131722; border:1px solid #485c7b; color:#fff; padding:4px 8px; border-radius:4px; font-size:12px;">
               <button type="button" class="alloc-btn" style="font-size:11.5px; background:#00897b; border-color:#00e676;" onclick="saveInlineGeminiKey()">💾 儲存</button>
-              <span id="key-save-status" style="font-size:11.5px; color:#00e676;">${savedKey ? '✅ 已就緒' : '⚠️ 未設定'}</span>
             </div>
 
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
@@ -998,12 +1316,52 @@ ${JSON.stringify(simSummary)}`;
             </div>
             <div id="sim-result-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:10px 12px; font-size:13px; line-height:1.65; color:#e0e3eb; display:${simInputCache.lastRunHtml ? 'block' : 'none'};">${simInputCache.lastRunHtml || ''}</div>
           `;
-          // 首次開啟若尚無快取數字，自動執行一次抓取預填
           if (!simInputCache.twii) {
             autoPrefillMarketData(false);
           }
         }
 
+        // 8. AI 歷史評論回看 ＋ 指定日無未來函數發動 ＋ 區段績效回測
+        else if (currentTab === 'tab8') {
+          bodyEl.innerHTML = `
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+              <!-- 左側：指定歷史日發動 AI 評論（嚴格不偷看未來資料） -->
+              <div style="background:#1e222d; border:1px solid #363a45; border-radius:5px; padding:8px 10px;">
+                <div style="font-size:12px; font-weight:bold; color:#00e5ff; margin-bottom:6px;">🎯 指定歷史日發動 AI 評論（嚴格防未來函數）</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <input id="hist-target-date" type="date" style="background:#131722; border:1px solid #485c7b; color:#fff; padding:4px 8px; border-radius:4px; font-size:12px;">
+                  <button type="button" id="btn-run-hist-ai" class="alloc-btn" style="background:#2962ff; font-size:12px;" onclick="runHistoricalDayAI()">⚡ 發動該日評論並寫入</button>
+                </div>
+                <div style="font-size:11px; color:#9db2bf; margin-top:5px;">僅讀取該日及之前收盤價/Z-Score/上市櫃籌碼/融資 + 前3日評論，絕不偷看未來。</div>
+              </div>
+
+              <!-- 右側：區段績效回測 -->
+              <div style="background:#1e222d; border:1px solid #363a45; border-radius:5px; padding:8px 10px;">
+                <div style="font-size:12px; font-weight:bold; color:#00e676; margin-bottom:6px;">📈 區段 AI 策略績效回測</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <input id="bt-start-date" type="date" style="background:#131722; border:1px solid #485c7b; color:#fff; padding:4px 6px; border-radius:4px; font-size:12px;">
+                  <span style="color:#9db2bf;">~</span>
+                  <input id="bt-end-date" type="date" style="background:#131722; border:1px solid #485c7b; color:#fff; padding:4px 6px; border-radius:4px; font-size:12px;">
+                  <button type="button" class="alloc-btn" style="background:#00897b; font-size:12px;" onclick="runRangeBacktestUI()">📊 計算區段績效</button>
+                </div>
+                <div style="font-size:11px; color:#9db2bf; margin-top:5px;">依區段內已保存的 AI 每日配置權重（主動/00935/00865B/定存）逐日計算真實報酬與 MDD。</div>
+              </div>
+            </div>
+
+            <!-- 狀態提示與匯出保存列 -->
+            <div id="hist-status-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:8px 10px; font-size:12.5px; color:#e0e3eb; margin-bottom:8px; display:none;"></div>
+
+            <!-- 已保存的歷史評論列表 -->
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span style="font-size:12px; font-weight:bold; color:#ffd54f;">📚 已保存 AI 評論歷史紀錄（點擊可套用至上方 1～6 號圖表檢視）</span>
+              <button type="button" class="alloc-btn" style="font-size:11px;" onclick="exportAiHistoryJson()">📥 匯出 ai_history.json</button>
+            </div>
+            <div id="hist-list-box" style="max-height:175px; overflow-y:auto; background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:6px 8px; font-size:12px;">
+              ⏳ 正在載入歷史紀錄...
+            </div>
+          `;
+          renderAiHistoryList();
+        }
 
         
       }
