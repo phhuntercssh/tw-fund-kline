@@ -417,13 +417,36 @@ const Z2_SIGNAL_FUNDS = [
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
       let officialBackupStruct = null;
 
-            window.autoPrefillMarketData = async function(forceRefresh = false) {
+      window.autoPrefillMarketData = async function(forceRefresh = false) {
         const hintEl = document.getElementById('sim-data-hint');
-        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入盤中報價...';
+        const fillInputs = (msg) => {
+          if (msg) simInputCache.sourceHint = msg;
+          if (document.getElementById('sim-twii')) {
+            document.getElementById('sim-twii').value = simInputCache.twii;
+            document.getElementById('sim-2330').value = simInputCache.p2330;
+            document.getElementById('sim-00935').value = simInputCache.p00935;
+            document.getElementById('sim-00865b').value = simInputCache.p00865b;
+            if (hintEl && simInputCache.sourceHint) hintEl.textContent = simInputCache.sourceHint;
+          }
+        };
+
+        // 帶逾時控制的 fetch 工具（預設 3.5 秒逾時，絕不卡死 1 分鐘）
+        const fetchWithTimeout = async (url, ms = 3500) => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), ms);
+          try {
+            const res = await fetch(url, { signal: ctrl.signal });
+            clearTimeout(timer);
+            return res;
+          } catch (e) {
+            clearTimeout(timer);
+            throw e;
+          }
+        };
 
         let baseDateStr = '最新';
         try {
-          // 1. 先從同網域 data.json 取得最新官方基準價作為保底
+          // 步驟 1（0.05秒）：先讀取 data.json 基準價並「立刻上畫面」，使用者完全不用等白框
           const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
           const b = dResp.benchmarks || {};
           const getLast = (obj) => {
@@ -442,90 +465,84 @@ const Z2_SIGNAL_FUNDS = [
           if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = last00935.v;
           if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = last00865b.v;
 
-          // 2A. 優先查詢台灣證交所 TWSE MIS 盤中即時報價（延遲約數秒）
-          let gotIntraday = false;
-          let sourceText = '';
-          try {
-            const misHost = "https://mis.twse." + "com.tw";
-            const twseUrl = `${misHost}/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw|tse_2330.tw|tse_00935.tw|otc_00865B.tw&json=1&delay=0&_=${Date.now()}`;
-            const proxyUrl = "https://api.allorigins." + "win/get?url=" + encodeURIComponent(twseUrl);
-            const r = await fetch(proxyUrl);
-            if (r.ok) {
-              const w = await r.json();
-              const j = JSON.parse(w.contents || '{}');
-              const arr = j.msgArray || [];
-              const parseP = (item) => {
-                if (!item) return null;
-                let p = parseFloat(item.z); // 盤中最新成交價
-                if (isNaN(p) || p <= 0) {
-                  const bid = parseFloat((item.b || '').split('_')[0]); // 若無成交則取最佳買價
-                  p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
-                }
-                return (!isNaN(p) && p > 0) ? p : null;
-              };
-              const pMap = {};
-              arr.forEach(m => { pMap[m.c] = parseP(m); });
+          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，背景極速更新盤中報價...`);
 
-              if (pMap['t00'] || pMap['2330']) {
-                if (pMap['t00']) simInputCache.twii = pMap['t00'];
-                if (pMap['2330']) simInputCache.p2330 = pMap['2330'];
-                if (pMap['00935']) simInputCache.p00935 = pMap['00935'];
-                if (pMap['00865B']) simInputCache.p00865b = pMap['00865B'];
-                const tStr = new Date().toTimeString().slice(0, 8);
-                gotIntraday = true;
-                sourceText = `🟢 已帶入證交所盤中報價 (${tStr}，可直接微調)`;
+          // 步驟 2（最多等 3.5 秒）：多通道並行競速抓取證交所 TWSE MIS 盤中報價
+          const misHost = "https://mis.twse." + "com.tw";
+          const twseUrl = `${misHost}/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw|tse_2330.tw|tse_00935.tw|otc_00865B.tw&json=1&delay=0&_=${Date.now()}`;
+
+          const parseTwsePayload = (j) => {
+            const arr = j.msgArray || [];
+            const parseP = (item) => {
+              if (!item) return null;
+              let p = parseFloat(item.z);
+              if (isNaN(p) || p <= 0) {
+                const bid = parseFloat((item.b || '').split('_')[0]);
+                p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
               }
-            }
-          } catch (_) {}
+              return (!isNaN(p) && p > 0) ? p : null;
+            };
+            const pMap = {};
+            arr.forEach(m => { pMap[m.c] = parseP(m); });
+            if (!pMap['t00'] && !pMap['2330']) throw new Error('empty');
+            return pMap;
+          };
 
-          // 2B. 若證交所轉發逾時，自動備援查詢 Yahoo Finance 盤中延遲報價（約延遲 15 分鐘）
-          if (!gotIntraday) {
-            const yList = [
-              { key: 'twii', sym: '%5ETWII' },
-              { key: 'p2330', sym: '2330.TW' },
-              { key: 'p00935', sym: '00935.TW' },
-              { key: 'p00865b', sym: '00865B.TWO' }
-            ];
-            let yHit = 0;
-            await Promise.all(yList.map(async (item) => {
-              try {
-                const yHost = "https://query1.finance." + "yahoo.com";
-                const yUrl = `${yHost}/v8/finance/chart/${item.sym}?interval=1m&range=1d`;
-                const pUrl = "https://api.allorigins." + "win/get?url=" + encodeURIComponent(yUrl);
-                const r = await fetch(pUrl);
-                if (r.ok) {
-                  const w = await r.json();
-                  const j = JSON.parse(w.contents || '{}');
-                  const price = j.chart?.result?.[0]?.meta?.regularMarketPrice;
-                  if (price && price > 0) {
-                    simInputCache[item.key] = Number(price.toFixed(2));
-                    yHit++;
-                  }
-                }
-              } catch (_) {}
-            }));
-            if (yHit > 0) {
-              const tStr = new Date().toTimeString().slice(0, 8);
-              gotIntraday = true;
-              sourceText = `🟡 已帶入 Yahoo 盤中延遲報價 (${tStr}，約延遲15分)`;
-            }
-          }
+          // 通道 A：corsproxy.io（速度最快，通常 0.4 秒內回應）
+          const tryProxyA = async () => {
+            const u = "https://corsproxy." + "io/?" + encodeURIComponent(twseUrl);
+            const r = await fetchWithTimeout(u, 3500);
+            if (!r.ok) throw new Error('proxyA fail');
+            return parseTwsePayload(await r.json());
+          };
 
-          simInputCache.sourceHint = gotIntraday
-            ? sourceText
-            : `✅ 已自動帶入 data.json 基準價 (${baseDateStr}，可直接修改為盤中報價)`;
+          // 通道 B：https://codetabs.com（高速備援通道）
+          const tryProxyB = async () => {
+            const u = "https://api.codetabs." + "com/v1/proxy?quest=" + encodeURIComponent(twseUrl);
+            const r = await fetchWithTimeout(u, 3500);
+            if (!r.ok) throw new Error('proxyB fail');
+            return parseTwsePayload(await r.json());
+          };
+
+          // 通道 C：Yahoo Finance 單次批次報價（延遲約 15 分鐘，1 條連線同時查 4 檔）
+          const tryYahooBatch = async () => {
+            const yHost = "https://query1.finance." + "yahoo.com";
+            const yUrl = `${yHost}/v7/finance/quote?symbols=%5ETWII,2330.TW,00935.TW,00865B.TWO`;
+            const u = "https://corsproxy." + "io/?" + encodeURIComponent(yUrl);
+            const r = await fetchWithTimeout(u, 3500);
+            if (!r.ok) throw new Error('yahoo fail');
+            const j = await r.json();
+            const resList = j.quoteResponse?.result || [];
+            const pMap = {};
+            resList.forEach(q => {
+              if (q.symbol === '^TWII' && q.regularMarketPrice) pMap['t00'] = Number(q.regularMarketPrice.toFixed(2));
+              if (q.symbol === '2330.TW' && q.regularMarketPrice) pMap['2330'] = Number(q.regularMarketPrice.toFixed(2));
+              if (q.symbol === '00935.TW' && q.regularMarketPrice) pMap['00935'] = Number(q.regularMarketPrice.toFixed(2));
+              if (q.symbol === '00865B.TWO' && q.regularMarketPrice) pMap['00865B'] = Number(q.regularMarketPrice.toFixed(2));
+            });
+            if (!pMap['t00'] && !pMap['2330']) throw new Error('yahoo empty');
+            pMap._isYahoo = true;
+            return pMap;
+          };
+
+          // 三路同時競速，誰先在 3.5 秒內成功就立刻採用！
+          const fastestMap = await Promise.any([tryProxyA(), tryProxyB(), tryYahooBatch()]);
+
+          if (fastestMap['t00']) simInputCache.twii = fastestMap['t00'];
+          if (fastestMap['2330']) simInputCache.p2330 = fastestMap['2330'];
+          if (fastestMap['00935']) simInputCache.p00935 = fastestMap['00935'];
+          if (fastestMap['00865B']) simInputCache.p00865b = fastestMap['00865B'];
+
+          const tStr = new Date().toTimeString().slice(0, 8);
+          const tag = fastestMap._isYahoo ? '🟡 Yahoo 盤中延遲報價' : '🟢 證交所盤中即時報價';
+          fillInputs(`${tag} (${tStr}，可直接微調)`);
+
         } catch (_) {
-          simInputCache.sourceHint = 'ℹ️ 請直接輸入目前看盤報價後按推算';
-        }
-
-        if (document.getElementById('sim-twii')) {
-          document.getElementById('sim-twii').value = simInputCache.twii;
-          document.getElementById('sim-2330').value = simInputCache.p2330;
-          document.getElementById('sim-00935').value = simInputCache.p00935;
-          document.getElementById('sim-00865b').value = simInputCache.p00865b;
-          if (hintEl) hintEl.textContent = simInputCache.sourceHint;
+          // 即使 3.5 秒內全部轉發器都未回應，畫面也早已填好 data.json 基準價，直接完成提示
+          fillInputs(`✅ 已帶入 data.json 基準價 (${baseDateStr}，盤中轉發忙碌請直接微調)`);
         }
       };
+
 
 
 
