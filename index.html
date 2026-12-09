@@ -648,13 +648,82 @@ const Z2_SIGNAL_FUNDS = [
       };
 
       // 點擊某一日歷史紀錄，套用到上方 1～6 號視覺化模組檢視
+      // 萬用 AI 結構正規化器（自動相容字串、物件、陣列，舊紀錄也能完美畫圖）
+      window.normalizeAiStruct = function(rawObj, fallbackDate = '') {
+        const s = JSON.parse(JSON.stringify(rawObj || {}));
+
+        // 1_chips 正規化
+        if (typeof s['1_chips'] === 'string') {
+          s['1_chips'] = {
+            summary: s['1_chips'],
+            foreign_oi: "請參考當日外資買賣超與期貨淨未平倉",
+            trust_oi: "請參考當日投信買賣超與護盤動向",
+            margin: "請參考大盤融資餘額與增減水位",
+            rank_120d: "歷史位階推算"
+          };
+        }
+
+        // 2_zscore 正規化
+        if (typeof s['2_zscore'] !== 'object' || !s['2_zscore']) {
+          s['2_zscore'] = { summary: String(s['2_zscore'] || ''), z15_avg: 0, z40_avg: 0, z60_avg: 0, status: '歷史回測' };
+        } else {
+          s['2_zscore'].summary = s['2_zscore'].summary || s['2_zscore'].analysis || '多尺度 Z-Score 均值回歸評估';
+          s['2_zscore'].status = s['2_zscore'].status || '歷史回測訊號';
+        }
+
+        // 3_scenarios 正規化（支援：陣列 / 物件 / "(1) 情境（機率35%）：說明" 字串）
+        if (!Array.isArray(s['3_scenarios'])) {
+          if (typeof s['3_scenarios'] === 'string') {
+            const txt = s['3_scenarios'];
+            const matches = [...txt.matchAll(/\(\d+\)\s*([^（(:：]+)[（(]?(?:機率)?(\d+)%?[）)]?[:：]\s*([^；;。]+(?:[；;。]|$))/g)];
+            if (matches.length > 0) {
+              s['3_scenarios'] = matches.map(m => ({
+                name: m[1].trim(),
+                prob: Number(m[2]) || 33,
+                desc: m[3].trim()
+              }));
+            } else {
+              s['3_scenarios'] = [{ name: "綜合劇本推演", prob: 100, desc: txt }];
+            }
+          } else if (typeof s['3_scenarios'] === 'object' && s['3_scenarios']) {
+            const fallbackProbs = new Array(50, 35, 15);
+            s['3_scenarios'] = Object.entries(s['3_scenarios']).map(([k, v], i) => ({
+              name: k,
+              prob: fallbackProbs[i] || 10,
+              desc: String(v)
+            }));
+          } else {
+            s['3_scenarios'] = [];
+          }
+        }
+        s['3_scenarios'].sort((a, b) => (b.prob || 0) - (a.prob || 0));
+
+        // 5_execution 正規化
+        if (typeof s['5_execution'] === 'string') {
+          s['5_execution'] = {
+            action_type: "戰術性再平衡",
+            current_stage: 1,
+            stages: [{ step: "當日執行建議", trigger: s['5_execution'], est_level: fallbackDate || "基準日" }],
+            stop_loss: "嚴守 Z-Score 均值回歸與風控紀律"
+          };
+        }
+
+        // 6_advice 正規化
+        if (typeof s['6_advice'] === 'string') {
+          s['6_advice'] = s['6_advice'].split(/[。；]/).map(x => x.trim()).filter(Boolean);
+        }
+
+        return s;
+      };
+
+      // 點擊某一日歷史紀錄，套用到上方 1～6 號視覺化模組檢視
       window.applyHistoryDayToView = async function(targetDate) {
         const store = await window.loadAiHistoryStore();
         if (!store[targetDate]) return;
         if (!officialBackupStruct && window.aiStruct) {
           officialBackupStruct = JSON.parse(JSON.stringify(window.aiStruct));
         }
-        window.aiStruct = store[targetDate];
+        window.aiStruct = window.normalizeAiStruct(store[targetDate], targetDate);
         const newAl = window.aiStruct['4_allocation'] || {};
         window.aiRecommendedAlloc = {
           fund: Number(newAl.fund ?? 25),
@@ -688,6 +757,7 @@ const Z2_SIGNAL_FUNDS = [
         a.download = 'ai_history.json';
         a.click();
       };
+
 
       // 4. 指定歷史某一日發動 AI 評論（嚴格防未來函數：絕不讀取 > targetDate 資料）
       window.runHistoricalDayAI = async function() {
