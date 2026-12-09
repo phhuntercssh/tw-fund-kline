@@ -642,17 +642,20 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         print("ℹ️ 未偵測到 GEMINI_API_KEY，跳過生成 commentary.json", flush=True)
         return
 
-    # 檢查是否已有同日新版結構化 AI 評論（若有則確保同步寫入 ai_history.json 後略過重複呼叫）
+    # 檢查是否已有同日新版結構化 AI 評論（若融資數字異常則強制重新生成）
     if os.path.exists("commentary.json") and latest_date:
         try:
             with open("commentary.json", "r", encoding="utf-8") as f:
                 old_c = json.load(f)
-            if old_c.get("market_date") == latest_date and isinstance(old_c.get("structured"), dict):
+            old_margin_str = str(old_c.get("structured", {}).get("1_chips", {}).get("margin", ""))
+            is_valid_margin = ("0.07億" not in old_margin_str) and ("0.03億" not in old_margin_str) and bool(re.search(r"[1-9],?\d{3}", old_margin_str))
+            if old_c.get("market_date") == latest_date and isinstance(old_c.get("structured"), dict) and is_valid_margin:
                 append_daily_ai_history(latest_date, old_c["structured"], history_path="ai_history.json")
                 print(f"ℹ️ {latest_date} 的結構化 AI 策略已存在並同步至 ai_history.json，略過重複生成", flush=True)
                 return
         except Exception:
             pass
+
 
     # 讀取前 3 個交易日的歷史評論作為策略延續參考
     past_3_days_context = []
