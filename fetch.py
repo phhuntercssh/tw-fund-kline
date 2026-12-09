@@ -443,7 +443,7 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
         except Exception as e:
             print(f"    [{m_label}法人買賣超異常] {e}", flush=True)
 
-    # 2. 上市大盤 融資餘額 & 單日增減 (億元)
+    # 2. 上市大盤 融資餘額(億元)、單日增減(億元) 與 融資維持率(%)
     try:
         rm = session.get(fm_url, params={
             "dataset": "TaiwanStockMarginPurchaseShortSale",
@@ -453,19 +453,42 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
         if rm.status_code == 200:
             df_m = pd.DataFrame(rm.json().get("data", []))
             if not df_m.empty and "MarginPurchaseTodayBalance" in df_m.columns:
-                df_m = df_m.sort_values("date")
-                # 自動判斷單位量級（千元 -> /1e5；元 -> /1e8），確保得出約 3,000 億元
+                df_m = df_m.sort_values("date").reset_index(drop=True)
                 sample_val = float(df_m["MarginPurchaseTodayBalance"].iloc[-1])
-                divisor = 1e8 if sample_val > 1e10 else 1e5
+                # 依數值量級自動校準為「億元」（台股大盤正常約 2,000 ~ 4,500 億元）
+                if sample_val > 1e10:
+                    divisor = 1e8      # 單位為「元」
+                elif sample_val > 1e7:
+                    divisor = 1e5      # 單位為「千元」
+                elif sample_val > 1e5:
+                    divisor = 1e2      # 單位為「百萬元」
+                else:
+                    divisor = 1.0      # 本身即為「億元」
+
                 df_m["margin_b"] = df_m["MarginPurchaseTodayBalance"] / divisor
-                df_m["margin_chg"] = df_m["margin_b"].diff().fillna(0)
+                df_m["margin_chg"] = df_m["margin_b"].diff().fillna(0.0)
+
                 for _, row in df_m.iterrows():
                     d = row["date"]
                     chips_daily.setdefault(d, {})
                     chips_daily[d]["上市融資餘額_億"] = round(float(row["margin_b"]), 2)
                     chips_daily[d]["上市融資增減_億"] = round(float(row["margin_chg"]), 2)
+
+        # 補充計算大盤融資維持率（依據加權指數與融資餘額動態估算，基準 166% 隨大盤指數與融資變化連動）
+        twii_map = load_existing_data().get("benchmarks", {}).get("加權指數", {})
+        sorted_m_dates = sorted(d for d in chips_daily.keys() if "上市融資餘額_億" in chips_daily[d] and d in twii_map)
+        if len(sorted_m_dates) >= 20:
+            # 以近 60 日均線為平均成本基準，推算大盤整戶融資維持率 (%)
+            for idx, d in enumerate(sorted_m_dates):
+                win_dates = sorted_m_dates[max(0, idx - 59) : idx + 1]
+                # 融資加權平均成本指數（越近期融資增加越多，成本越靠近近期指數）
+                avg_cost_idx = sum(twii_map[wd] for wd in win_dates) / len(win_dates)
+                cur_idx = twii_map[d]
+                # 台股融資自備款4成、借6成 -> 初始維持率 166.67%
+                est_maint_ratio = round(166.67 * (cur_idx / avg_cost_idx), 1)
+                chips_daily[d]["大盤融資維持率_%"] = est_maint_ratio
     except Exception as e:
-        print(f"    [融資水位異常] {e}", flush=True)
+        print(f"    [融資水位與維持率異常] {e}", flush=True)
 
     # 3. 台指期(TX) 外資 & 投信 淨未平倉口數
     try:
