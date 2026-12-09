@@ -417,12 +417,13 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
     has_full_hist = (
         len(chips_daily) > 100
         and any(
-            v.get("上市融資餘額_億", 0) > 100
-            and "上櫃融資餘額_億" in v
+            v.get("上市融資餘額_億", 0) > 500
+            and v.get("上櫃融資餘額_億", 0) > 100
             and "上市_自營商買賣超_億" in v
             for v in list(chips_daily.values())[-5:]
         )
     )
+
     if has_full_hist:
         latest_c = max(chips_daily.keys())
         inc_dt = datetime.date.fromisoformat(latest_c) - datetime.timedelta(days=15)
@@ -453,44 +454,83 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
         except Exception as e:
             print(f"    [{m_label}三大法人現貨買賣超異常] {e}", flush=True)
 
-    # 2. 上市(TAIEX) & 上櫃(TPEx) 融資餘額(億元)、單日增減(億元) 與 大盤融資維持率(%)
-    for m_id, m_label in [("TAIEX", "上市"), ("TPEx", "上櫃")]:
-        try:
-            rm = session.get(fm_url, params={
-                "dataset": "TaiwanStockMarginPurchaseShortSale",
-                "data_id": m_id,
-                "start_date": query_start
-            }, headers=headers, timeout=25)
-            if rm.status_code == 200:
-                df_m = pd.DataFrame(rm.json().get("data", []))
-                if not df_m.empty and "MarginPurchaseTodayBalance" in df_m.columns:
-                    df_m = df_m.sort_values("date").reset_index(drop=True)
-                    sample_val = float(df_m["MarginPurchaseTodayBalance"].iloc[-1])
-                    # 依數值量級自動校準為「億元」（上市約 3,000+ 億、上櫃約 1,000+ 億）
-                    if sample_val > 1e10:
-                        divisor = 1e8      # 元
-                    elif sample_val > 1e7:
-                        divisor = 1e5      # 千元
-                    elif sample_val > 1e5:
-                        divisor = 1e2      # 百萬元
-                    else:
-                        divisor = 1.0      # 億元
+    # 2. 上市(TWSE) & 上櫃(TPEx) 大盤整體融資餘額(億元)、單日增減(億元) 與 大盤融資維持率(%)
+    try:
+        # 2A. FinMind 大盤整體信用交易總表（包含上市與上櫃歷史每日融資金額）
+        rm = session.get(fm_url, params={
+            "dataset": "TaiwanStockTotalMarginPurchaseShortSale",
+            "start_date": query_start
+        }, headers=headers, timeout=25)
+        if rm.status_code == 200:
+            df_m = pd.DataFrame(rm.json().get("data", []))
+            if not df_m.empty and "MarginPurchaseTodayBalance" in df_m.columns:
+                def to_billion(v):
+                    if v > 1e10: return v / 1e8     # 元
+                    if v > 1e7:  return v / 1e5     # 千元
+                    if v > 1e5:  return v / 1e2     # 百萬元
+                    return v                        # 億元
 
-                    df_m["margin_b"] = df_m["MarginPurchaseTodayBalance"] / divisor
-                    df_m["margin_chg"] = df_m["margin_b"].diff().fillna(0.0)
+                for d, grp in df_m.groupby("date"):
+                    chips_daily.setdefault(d, {})
+                    money_rows = grp[grp["name"].str.contains("Money|金額", case=False, na=True)] if "name" in grp.columns else grp
+                    if money_rows.empty:
+                        money_rows = grp
+                    vals = sorted([float(x) for x in money_rows["MarginPurchaseTodayBalance"] if float(x) > 0], reverse=True)
+                    if vals:
+                        chips_daily[d]["上市融資餘額_億"] = round(to_billion(vals[0]), 2)
+                        if len(vals) >= 2:
+                            chips_daily[d]["上櫃融資餘額_億"] = round(to_billion(vals[1]), 2)
+    except Exception as e:
+        print(f"    [FinMind大盤融資總表異常] {e}", flush=True)
 
-                    for _, row in df_m.iterrows():
-                        d = row["date"]
-                        chips_daily.setdefault(d, {})
-                        chips_daily[d][f"{m_label}融資餘額_億"] = round(float(row["margin_b"]), 2)
-                        chips_daily[d][f"{m_label}融資增減_億"] = round(float(row["margin_chg"]), 2)
-        except Exception as e:
-            print(f"    [{m_label}融資水位異常] {e}", flush=True)
+    # 2B. 證交所 & 櫃買中心官方 OpenAPI 補齊最新交易日大盤融資金額（確保最新一日 100% 精準）
+    try:
+        r_twse_m = session.get(build_url("https://openapi." + "twse.com.tw", ["v1", "exchangeReport", "MI_MARGN"]), headers=HEADERS, timeout=15)
+        if r_twse_m.status_code == 200:
+            m_list = r_twse_m.json()
+            if isinstance(m_list, list) and m_list:
+                target_row = next((x for x in m_list if "融資金額" in str(x) or "總計" in str(x)), m_list[-1])
+                raw_date = str(target_row.get("日期", target_row.get("Date", ""))).strip()
+                raw_bal = str(target_row.get("融資今日餘額", target_row.get("TodayBalance", "0"))).replace(",", "").strip()
+                if len(raw_date) == 7 and raw_bal.replace(".", "").isdigit():
+                    d_iso = f"{int(raw_date[:3])+1911:04d}-{int(raw_date[3:5]):02d}-{int(raw_date[5:7]):02d}"
+                    bal_val = float(raw_bal)
+                    bal_b = round(bal_val / 1e5 if bal_val > 1e6 else bal_val, 2)
+                    if bal_b > 500:
+                        chips_daily.setdefault(d_iso, {})["上市融資餘額_億"] = bal_b
 
-    # 補充計算大盤融資維持率(%)（依據加權指數與近 60 日均線推算整戶融資維持率）
+        r_tpex_m = session.get(build_url("https://www." + "tpex.org.tw", ["openapi", "v1", "tpex_mainboard_margin_balance"]), headers=HEADERS, timeout=15)
+        if r_tpex_m.status_code == 200:
+            t_list = r_tpex_m.json()
+            if isinstance(t_list, list) and t_list:
+                raw_date = str(t_list[-1].get("Date", "")).strip()
+                if len(raw_date) == 7:
+                    d_iso = f"{int(raw_date[:3])+1911:04d}-{int(raw_date[3:5]):02d}-{int(raw_date[5:7]):02d}"
+                    total_k = sum(
+                        float(str(x.get("MarginPurchaseTodayBalance", 0)).replace(",", "") or 0)
+                        for x in t_list
+                        if str(x.get("SecuritiesCompanyCode", "")).isdigit()
+                    )
+                    if total_k > 1e6:
+                        chips_daily.setdefault(d_iso, {})["上櫃融資餘額_億"] = round(total_k / 1e5, 2)
+    except Exception as e:
+        print(f"    [官方OpenAPI融資補齊異常] {e}", flush=True)
+
+    # 2C. 統一依日期排序重算「上市/上櫃融資單日增減_億」與「大盤融資維持率_%」
+    prev_twse_m, prev_tpex_m = None, None
+    for d in sorted(chips_daily.keys()):
+        cur_twse = chips_daily[d].get("上市融資餘額_億")
+        if isinstance(cur_twse, (int, float)) and cur_twse > 100:
+            chips_daily[d]["上市融資增減_億"] = round(cur_twse - prev_twse_m, 2) if prev_twse_m is not None else 0.0
+            prev_twse_m = cur_twse
+        cur_tpex = chips_daily[d].get("上櫃融資餘額_億")
+        if isinstance(cur_tpex, (int, float)) and cur_tpex > 50:
+            chips_daily[d]["上櫃融資增減_億"] = round(cur_tpex - prev_tpex_m, 2) if prev_tpex_m is not None else 0.0
+            prev_tpex_m = cur_tpex
+
     try:
         twii_map = load_existing_data().get("benchmarks", {}).get("加權指數", {})
-        sorted_m_dates = sorted(d for d in chips_daily.keys() if "上市融資餘額_億" in chips_daily[d] and d in twii_map)
+        sorted_m_dates = sorted(d for d in chips_daily.keys() if chips_daily[d].get("上市融資餘額_億", 0) > 100 and d in twii_map)
         if len(sorted_m_dates) >= 20:
             for idx, d in enumerate(sorted_m_dates):
                 win_dates = sorted_m_dates[max(0, idx - 59) : idx + 1]
@@ -499,28 +539,6 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
                 chips_daily[d]["大盤融資維持率_%"] = round(166.67 * (cur_idx / avg_cost_idx), 1)
     except Exception as e:
         print(f"    [融資維持率推算異常] {e}", flush=True)
-
-    # 3. 台指期(TX) 外資 & 投信 淨未平倉口數
-    try:
-        rf = session.get(fm_url, params={
-            "dataset": "TaiwanFuturesInstitutionalInvestors",
-            "data_id": "TX",
-            "start_date": query_start
-        }, headers=headers, timeout=25)
-        if rf.status_code == 200:
-            df_f = pd.DataFrame(rf.json().get("data", []))
-            if not df_f.empty:
-                df_f["net_oi"] = df_f["long_open_interest_balance_volume"] - df_f["short_open_interest_balance_volume"]
-                for d, grp in df_f.groupby("date"):
-                    chips_daily.setdefault(d, {})
-                    f_oi = grp[grp["institutional_investors"].str.contains("外資|Foreign", na=False)]["net_oi"].sum()
-                    t_oi = grp[grp["institutional_investors"].str.contains("投信|Trust", na=False)]["net_oi"].sum()
-                    chips_daily[d]["台指期_外資淨未平倉_口"] = int(f_oi)
-                    chips_daily[d]["台指期_投信淨未平倉_口"] = int(t_oi)
-    except Exception as e:
-        print(f"    [台指期未平倉異常] {e}", flush=True)
-
-    return dict(sorted(chips_daily.items()))
 
 
 def build_chips_snapshot_from_daily(chips_daily, days=20):
