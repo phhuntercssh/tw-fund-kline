@@ -599,16 +599,34 @@ const Z2_SIGNAL_FUNDS = [
         if (bar) bar.style.display = (bar.style.display === 'none') ? 'flex' : 'none';
       };
 
-      // 2. 讀取合併後的 AI 評論歷史庫（repo 的 ai_history.json + 本機 localStorage）
+      // 2. 讀取合併後的 AI 評論歷史庫（ai_history.json + 當日 commentary.json + 本機 localStorage）
       window.loadAiHistoryStore = async function() {
         let repoHist = {};
+
+        // (1) 讀取累積的歷史檔 ai_history.json（若專案內有此檔）
         try {
           const r = await fetch('./ai_history.json?t=' + Date.now());
           if (r.ok) repoHist = await r.json();
         } catch (_) {}
+
+        // (2) 自動讀取最新官方報告 commentary.json（鍵名為 market_date 與 structured）
+        try {
+          const cr = await fetch('./commentary.json?t=' + Date.now());
+          if (cr.ok) {
+            const cData = await cr.json();
+            const cDate = cData.market_date || cData.updated_at?.slice(0, 10);
+            const cStruct = cData.structured;
+            if (cDate && cStruct && !repoHist[cDate]) {
+              repoHist[cDate] = cStruct;
+            }
+          }
+        } catch (_) {}
+
+        // (3) 合併本機瀏覽器產生的歷史回測紀錄
         const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
         return { ...repoHist, ...localHist };
       };
+
 
       // 3. 渲染歷史評論清單，並支援點擊「套用檢視」或「刪除本機紀錄」
       window.renderAiHistoryList = async function() {
