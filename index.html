@@ -841,9 +841,56 @@ const Z2_SIGNAL_FUNDS = [
 
           const prompt = `你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請根據以下【基準日 ${targetDate} 當下已知數據】與【前 3 個交易日 AI 評論】，給出該日收盤後的量化決策報告（約 600～900 字內）。
-嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記），包含 1_chips、2_zscore（含 z15_avg: ${z15 ?? 0}, z40_avg: ${z40 ?? 0}, z60_avg: ${z60 ?? 0}）、3_scenarios、4_allocation（fund, etf_00935, bond_00865B, cash 總和100）、5_execution、6_advice 六個鍵值：
+請根據以下【基準日 ${targetDate} 當下已知數據】與【前 3 個交易日 AI 評論】，給出該日收盤後的完整量化決策報告（整體約 600～900 字內）。
+嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記或額外文字），必須嚴格依照以下巢狀鍵值結構輸出（3_scenarios 必須是陣列、5_execution 必須是物件、6_advice 必須是字串陣列）：
+{
+  "1_chips": {
+    "summary": "結合當日收盤、上市櫃外資投信買賣超與融資水位的籌碼解讀（約80字）",
+    "foreign_oi": "上市櫃外資買賣超與台指期未平倉動向",
+    "trust_oi": "上市櫃投信買賣超與護盤動向",
+    "margin": "大盤融資餘額水位與單日增減風險提示",
+    "rank_120d": "120日宏觀位階百分位評估"
+  },
+  "2_zscore": {
+    "summary": "詳細解讀 00935÷00865B 與 主動基金÷00935 的 15日/40日/60日 Z-Score 意義（約100字）",
+    "z15_avg": ${z15 ?? 0},
+    "z40_avg": ${z40 ?? 0},
+    "z60_avg": ${z60 ?? 0},
+    "status": "當日狀態標籤"
+  },
+  "3_scenarios": [
+    {"name": "機率最高劇本名稱", "prob": 50, "desc": "觸發條件與盤勢推演說明（約45字）"},
+    {"name": "次高機率劇本名稱", "prob": 35, "desc": "觸發條件與盤勢推演說明（約45字）"},
+    {"name": "第三機率劇本名稱", "prob": 15, "desc": "觸發條件與盤勢推演說明（約45字）"}
+  ],
+  "4_allocation": {
+    "fund": 25,
+    "etf_00935": 25,
+    "bond_00865B": 25,
+    "cash": 25,
+    "top_fund": "目前相對強弱最突出的主動基金名稱",
+    "reason": "詳細說明為何調整或維持此比例，以及次日13:30前具體建議（約100字）"
+  },
+  "5_execution": {
+    "action_type": "當日行動指令（如：分批買進/觀望/減碼防守）",
+    "current_stage": 1,
+    "stages": [
+      {"step": "第1批 (3%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score位置"},
+      {"step": "第2批 (3%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score位置"},
+      {"step": "第3批 (4%)", "trigger": "具體觸發條件", "est_level": "預估大盤與Z-Score位置"}
+    ],
+    "stop_loss": "明確的停損熔斷門檻與防守點位"
+  },
+  "6_advice": [
+    "觀察重點1（約60字）",
+    "觀察重點2（約60字）",
+    "風控與操作建言（約60字）"
+  ]
+}
+
+【基準日 ${targetDate} 當下已知量化數據】
 ${JSON.stringify(pitPayload)}`;
+
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
           const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
@@ -868,31 +915,18 @@ ${JSON.stringify(pitPayload)}`;
             .replace(/^```(?:json)?\s*/i, '')
             .replace(/\s*```$/i, '')
             .trim();
-          const parsedStruct = JSON.parse(raw);
 
-          // 強制確保 1～6 號結構完整且 Z-Score 數值 100% 精準（防止 AI 漏填或格式跑偏）
-          if (typeof parsedStruct['1_chips'] === 'string') {
-            parsedStruct['1_chips'] = {
-              summary: parsedStruct['1_chips'],
-              foreign_oi: "歷史回測無盤中分時明細",
-              trust_oi: "請參考當日法人買賣超",
-              margin: "請參考融資水位指標",
-              rank_120d: "歷史位階推算"
-            };
-          }
-          parsedStruct['2_zscore'] = {
-            ...(typeof parsedStruct['2_zscore'] === 'object' ? parsedStruct['2_zscore'] : {}),
-            summary: parsedStruct['2_zscore']?.summary || parsedStruct['2_zscore']?.analysis || '多尺度 Z-Score 均值回歸評估',
-            z15_avg: z15 ?? 0,
-            z40_avg: z40 ?? 0,
-            z60_avg: z60 ?? 0,
-            status: parsedStruct['2_zscore']?.status || '歷史回測訊號'
-          };
+          const rawParsed = JSON.parse(raw);
+          const parsedStruct = window.normalizeAiStruct(rawParsed, targetDate);
+          parsedStruct['2_zscore'].z15_avg = z15 ?? 0;
+          parsedStruct['2_zscore'].z40_avg = z40 ?? 0;
+          parsedStruct['2_zscore'].z60_avg = z60 ?? 0;
 
           // 寫入本機持久化儲存
           const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
           localHist[targetDate] = parsedStruct;
           localStorage.setItem('ai_strategy_history_v1', JSON.stringify(localHist));
+          
 
           statusBox.innerHTML = `<span style="color:#00e676;">✅ 已完成 <b>${targetDate}</b> 無未來函數 AI 評論並寫入保存！可點擊下方「👁️ 檢視圖表」或執行區段績效回測。</span>`;
           renderAiHistoryList();
