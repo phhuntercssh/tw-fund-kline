@@ -1362,7 +1362,8 @@ ${JSON.stringify(simSummary)}`;
               const fKeys = Object.keys(fObj).filter(d => d < todayIso).sort();
               if (fKeys.length > 0) {
                 const lastNav = fObj[fKeys[fKeys.length - 1]];
-                fObj[todayIso] = Number((lastNav * (1 + estFundChg)).toFixed(4));
+                const fChg = estFundChanges[fName] ?? ((chg00935 + chgTwii) / 2) * 0.95;
+                fObj[todayIso] = Number((lastNav * (1 + fChg)).toFixed(4));
               }
             }
 
