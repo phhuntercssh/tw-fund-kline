@@ -937,19 +937,22 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = `<ul style="margin:4px 0; padding-left:20px; color:#e0e3eb;">${lis}</ul>`;
         }
           
-        // 7. 盤中即時沙盤推演（自動預填最新/延遲報價 + 記憶輸入不清空）
+        // 7. 盤中即時沙盤推演（自動預填最新/延遲報價 + 記憶輸入不清空 + 內嵌金鑰框）
         else if (currentTab === 'tab7') {
           const savedKey = localStorage.getItem('user_gemini_api_key') || '';
           bodyEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <span id="sim-data-hint" style="font-size:12.5px; color:#ffd54f;">${simInputCache.sourceHint || '⏳ 正在自動帶入最新/延遲報價...'}</span>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="autoPrefillMarketData(true)">🔄 重新抓取報價</button>
-                <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="setGeminiKey()">
-                  🔑 ${savedKey ? '已設定 API Key' : '設定本機 API Key'}
-                </button>
-              </div>
+              <button type="button" class="alloc-btn" style="font-size:11.5px;" onclick="autoPrefillMarketData(true)">🔄 重新抓取報價</button>
             </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px; background:#1e222d; padding:6px 10px; border-radius:4px; border:1px solid #363a45;">
+              <span style="font-size:11.5px; color:#9db2bf;">🔑 本機 API Key：</span>
+              <input id="input-gemini-key" type="password" value="${savedKey}" placeholder="貼上 AIza... 開頭的 Gemini API Key" style="flex:1; min-width:180px; background:#131722; border:1px solid #485c7b; color:#fff; padding:4px 8px; border-radius:4px; font-size:12px;">
+              <button type="button" class="alloc-btn" style="font-size:11.5px; background:#00897b; border-color:#00e676;" onclick="saveInlineGeminiKey()">💾 儲存</button>
+              <span id="key-save-status" style="font-size:11.5px; color:#00e676;">${savedKey ? '✅ 已就緒' : '⚠️ 未設定'}</span>
+            </div>
+
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
               <div>
                 <label style="font-size:11px; color:#9db2bf;">加權指數</label>
@@ -979,6 +982,7 @@ ${JSON.stringify(simSummary)}`;
             autoPrefillMarketData(false);
           }
         }
+
 
         
       }
