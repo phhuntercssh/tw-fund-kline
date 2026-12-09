@@ -8,52 +8,70 @@ import requests
 import yfinance as yf
 import pandas as pd
 
-def fetch_twse_tpex_chips_and_margin(start_date_str, finmind_token=""):
+def update_twse_tpex_chips_and_margin(data_dict, start_date_str, finmind_token=""):
     """
-    抓取上市/上櫃外資與投信買賣超(億元)，以及大盤融資餘額(億元)與單日增減(億元)
+    抓取上市(TAIEX)與上櫃(TPEx)外資、投信買賣超(億元)，
+    以及上市大盤融資餘額(億元)與單日增減(億元)，存入 data_dict["chips_daily"]
     """
     headers = {"Authorization": f"Bearer {finmind_token}"} if finmind_token else {}
     url = "https://finmindtrade.com"
-    
-    # 1. 上市櫃三大法人買賣超 (TAIEX=上市, TPEx=上櫃)
-    inst_daily = {}
+    chips_daily = data_dict.setdefault("chips_daily", {})
+
+    # 1. 上市 & 上櫃 外資與投信買賣超
     for market_id, m_label in [("TAIEX", "上市"), ("TPEx", "上櫃")]:
-        params = {
-            "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
-            "data_id": market_id,
+        try:
+            r = requests.get(url, params={
+                "dataset": "TaiwanStockInstitutionalInvestorsBuySell",
+                "data_id": market_id,
+                "start_date": start_date_str
+            }, headers=headers, timeout=20).json()
+            df = pd.DataFrame(r.get("data", []))
+            if not df.empty:
+                df["net_billion"] = (df["buy"] - df["sell"]) / 1e8
+                for d, grp in df.groupby("date"):
+                    chips_daily.setdefault(d, {})
+                    f_net = grp[grp["name"].str.contains("Foreign_Investor", na=False)]["net_billion"].sum()
+                    t_net = grp[grp["name"].str.contains("Investment_Trust", na=False)]["net_billion"].sum()
+                    chips_daily[d][f"{m_label}_外資買賣超_億"] = round(float(f_net), 2)
+                    chips_daily[d][f"{m_label}_投信買賣超_億"] = round(float(t_net), 2)
+        except Exception as e:
+            print(f"[{m_label}法人買賣超抓取異常]", e)
+
+    # 2. 上市大盤融資餘額(億元)與單日增減(億元)
+    try:
+        rm = requests.get(url, params={
+            "dataset": "TaiwanStockMarginPurchaseShortSale",
+            "data_id": "TAIEX",
             "start_date": start_date_str
-        }
-        r = requests.get(url, params=params, headers=headers, timeout=20).json()
-        df = pd.DataFrame(r.get("data", []))
-        if not df.empty:
-            df["net_billion"] = (df["buy"] - df["sell"]) / 1e8  # 轉為億元
-            for d, grp in df.groupby("date"):
-                inst_daily.setdefault(d, {})
-                f_net = grp[grp["name"].str.contains("Foreign_Investor", na=False)]["net_billion"].sum()
-                t_net = grp[grp["name"].str.contains("Investment_Trust", na=False)]["net_billion"].sum()
-                inst_daily[d][f"{m_label}_外資"] = round(float(f_net), 2)
-                inst_daily[d][f"{m_label}_投信"] = round(float(t_net), 2)
+        }, headers=headers, timeout=20).json()
+        df_m = pd.DataFrame(rm.get("data", []))
+        if not df_m.empty:
+            df_m = df_m.sort_values("date")
+            # FinMind 大盤融資餘額單位為千元 -> 除以 1e5 轉為億元
+            df_m["margin_billion"] = df_m["MarginPurchaseTodayBalance"] / 1e5
+            df_m["margin_diff"] = df_m["margin_billion"].diff().fillna(0)
+            for _, row in df_m.iterrows():
+                d = row["date"]
+                chips_daily.setdefault(d, {})
+                chips_daily[d]["上市融資餘額_億"] = round(float(row["margin_billion"]), 2)
+                chips_daily[d]["上市融資增減_億"] = round(float(row["margin_diff"]), 2)
+    except Exception as e:
+        print("[融資水位抓取異常]", e)
 
-    # 2. 上市大盤融資餘額與增減 (元 -> 億元)
-    params_m = {
-        "dataset": "TaiwanStockMarginPurchaseShortSale",
-        "data_id": "TAIEX",
-        "start_date": start_date_str
-    }
-    rm = requests.get(url, params=params_m, headers=headers, timeout=20).json()
-    df_m = pd.DataFrame(rm.get("data", []))
-    if not df_m.empty:
-        # 融資金額單位通常為千元，除以 1e5 轉為億元（若為元則除以 1e8，依 FinMind 欄位調整）
-        df_m = df_m.sort_values("date")
-        df_m["margin_billion"] = df_m["MarginPurchaseTodayBalance"] / 1e5
-        df_m["margin_diff"] = df_m["margin_billion"].diff().fillna(0)
-        for _, row in df_m.iterrows():
-            d = row["date"]
-            inst_daily.setdefault(d, {})
-            inst_daily[d]["融資餘額_億"] = round(float(row["margin_billion"]), 2)
-            inst_daily[d]["融資增減_億"] = round(float(row["margin_diff"]), 2)
+    return chips_daily
 
-    return inst_daily
+def append_daily_ai_history(trade_date, ai_struct, history_path="ai_history.json"):
+    """每日盤後自動將官方 AI 評論累積寫入 ai_history.json，供前端 AI回看 永久讀取"""
+    hist = {}
+    if os.path.exists(history_path):
+        try:
+            with open(history_path, "r", encoding="utf-8") as f:
+                hist = json.load(f)
+        except Exception:
+            hist = {}
+    hist[trade_date] = ai_struct
+    with open(history_path, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False, indent=2)
 
 
 
