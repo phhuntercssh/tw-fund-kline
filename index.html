@@ -1078,6 +1078,65 @@ ${JSON.stringify(pitPayload)}`;
 
 
   
+      // 依據過去 60 日真實淨值走勢，計算個別基金對 00935 與加權指數的連動敏感度 + 5日超額動能
+      window.estimateFundIntradayChange = function(fundName, chg00935, chgTwii) {
+        if (!rawData || !rawData.funds || !rawData.benchmarks) {
+          return ((chg00935 + chgTwii) / 2) * 0.95;
+        }
+        const fMap = rawData.funds[fundName] || {};
+        const b935 = rawData.benchmarks['00935'] || {};
+        const bTwii = rawData.benchmarks['加權指數'] || {};
+
+        const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+        const dates = Object.keys(fMap)
+          .filter(d => d < todayIso && b935[d] && bTwii[d])
+          .sort()
+          .slice(-61);
+
+        if (dates.length < 15) {
+          return ((chg00935 + chgTwii) / 2) * 0.95;
+        }
+
+        const rF = [], r9 = [], rT = [];
+        for (let i = 1; i < dates.length; i++) {
+          const d0 = dates[i - 1], d1 = dates[i];
+          rF.push(fMap[d1] / fMap[d0] - 1);
+          r9.push(b935[d1] / b935[d0] - 1);
+          rT.push(bTwii[d1] / bTwii[d0] - 1);
+        }
+
+        const calcStats = (arr) => {
+          const m = arr.reduce((a, b) => a + b, 0) / arr.length;
+          const v = arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length;
+          return { mean: m, std: Math.sqrt(v) };
+        };
+        const calcCorr = (a, b, sa, sb) => {
+          if (sa.std < 1e-9 || sb.std < 1e-9) return 0.5;
+          let cov = 0;
+          for (let i = 0; i < a.length; i++) cov += (a[i] - sa.mean) * (b[i] - sb.mean);
+          return Math.max(0.05, (cov / a.length) / (sa.std * sb.std));
+        };
+
+        const sF = calcStats(rF), s9 = calcStats(r9), sT = calcStats(rT);
+        const corr9 = calcCorr(rF, r9, sF, s9);
+        const corrT = calcCorr(rF, rT, sF, sT);
+
+        const w9 = corr9 / (corr9 + corrT);
+        const wT = corrT / (corr9 + corrT);
+
+        const rBench = r9.map((v, idx) => w9 * v + wT * rT[idx]);
+        const sB = calcStats(rBench);
+        let covFB = 0;
+        for (let i = 0; i < rF.length; i++) covFB += (rF[i] - sF.mean) * (rBench[i] - sB.mean);
+        const beta = sB.std > 1e-9 ? Math.max(0.6, Math.min(1.4, (covFB / rF.length) / (sB.std ** 2))) : 0.95;
+
+        const recentAlphas = rF.slice(-5).map((v, idx) => v - rBench.slice(-5)[idx]);
+        const avgAlpha5d = recentAlphas.reduce((a, b) => a + b, 0) / recentAlphas.length;
+
+        return (w9 * chg00935 + wT * chgTwii) * beta + (avgAlpha5d * 0.3);
+      };
+
+  
       window.runIntradaySimulation = async function() {
         const inpEl = document.getElementById('input-gemini-key');
         const userApiKey = (inpEl && inpEl.value.trim()) ? inpEl.value.trim() : (localStorage.getItem('user_gemini_api_key') || '');
@@ -1127,7 +1186,15 @@ ${JSON.stringify(pitPayload)}`;
 
           const chg00935 = (cur00935 - prev00935) / prev00935;
           const chgTwii = (curTwii - prevTwii) / prevTwii;
-          const estFundChg = ((chg00935 + chgTwii) / 2) * 0.85;
+
+          // 各自計算 4 檔主動基金的盤中預估漲跌幅
+          const estFundChanges = {};
+          const estFundDisplay = {};
+          for (const fName of Object.keys(fData)) {
+            const chg = window.estimateFundIntradayChange(fName, chg00935, chgTwii);
+            estFundChanges[fName] = chg;
+            estFundDisplay[fName] = `${(chg * 100) >= 0 ? '+' : ''}${(chg * 100).toFixed(2)}%`;
+          }
 
           const calcSimZ = (arr, win) => {
             if (arr.length < win) return null;
@@ -1137,7 +1204,6 @@ ${JSON.stringify(pitPayload)}`;
             return std > 1e-9 ? Number(((sl[sl.length - 1] - mean) / std).toFixed(2)) : 0;
           };
 
-
           const dates935 = Object.keys(bData['00935'] || {}).sort();
           const ratio935_865 = dates935.map(d => (bData['00935'][d] / (bData['00865B'][d] || 1)));
           ratio935_865.push(cur00935 / cur00865b);
@@ -1145,7 +1211,8 @@ ${JSON.stringify(pitPayload)}`;
           const fundSample = fData['野村優質(累積)'] || {};
           const fDates = Object.keys(fundSample).sort();
           const ratioFund_935 = fDates.map(d => (fundSample[d] / (bData['00935'][d] || 1)));
-          const estFundNav = fundSample[fDates[fDates.length - 1]] * (1 + estFundChg);
+          const estSampleChg = estFundChanges['野村優質(累積)'] ?? ((chg00935 + chgTwii) / 2) * 0.95;
+          const estFundNav = fundSample[fDates[fDates.length - 1]] * (1 + estSampleChg);
           ratioFund_935.push(estFundNav / cur00935);
 
           const z15_935_865 = calcSimZ(ratio935_865, 15);
@@ -1161,6 +1228,7 @@ ${JSON.stringify(pitPayload)}`;
               "00935": `${cur00935} (${(chg00935 * 100).toFixed(2)}%)`,
               "00865B": `${cur00865b} (${(((cur00865b - prev00865b) / prev00865b) * 100).toFixed(2)}%)`
             },
+            "各主動基金盤中預估漲跌幅": estFundDisplay,
             "今日預估ZScore變化": {
               "00935_vs_00865B_預估15日Z": z15_935_865,
               "00935_vs_00865B_預估40日Z": z40_935_865,
@@ -1172,6 +1240,7 @@ ${JSON.stringify(pitPayload)}`;
             "投資人盤中補充觀察": userNote || "無"
           };
 
+          
           const prompt = `你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
 請根據以下【盤中即時輸入報價】與【本地重算之今日預估 15日/40日/60日 Z-Score】，給出詳盡且可執行的盤中即時量化決策報告（整體內容約 600～1000 字內）。
