@@ -800,6 +800,25 @@ ${JSON.stringify(pitPayload)}`;
             .trim();
           const parsedStruct = JSON.parse(raw);
 
+          // 強制確保 1～6 號結構完整且 Z-Score 數值 100% 精準（防止 AI 漏填或格式跑偏）
+          if (typeof parsedStruct['1_chips'] === 'string') {
+            parsedStruct['1_chips'] = {
+              summary: parsedStruct['1_chips'],
+              foreign_oi: "歷史回測無盤中分時明細",
+              trust_oi: "請參考當日法人買賣超",
+              margin: "請參考融資水位指標",
+              rank_120d: "歷史位階推算"
+            };
+          }
+          parsedStruct['2_zscore'] = {
+            ...(typeof parsedStruct['2_zscore'] === 'object' ? parsedStruct['2_zscore'] : {}),
+            summary: parsedStruct['2_zscore']?.summary || parsedStruct['2_zscore']?.analysis || '多尺度 Z-Score 均值回歸評估',
+            z15_avg: z15 ?? 0,
+            z40_avg: z40 ?? 0,
+            z60_avg: z60 ?? 0,
+            status: parsedStruct['2_zscore']?.status || '歷史回測訊號'
+          };
+
           // 寫入本機持久化儲存
           const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
           localHist[targetDate] = parsedStruct;
