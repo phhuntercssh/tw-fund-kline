@@ -1259,43 +1259,54 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = rowsHtml;
         }
 
-        // 4. 配置變動（四按鈕限制增減，總和鎖定 100%）
+        // 4. 配置變動（-5% / +5% 改為卡片右側垂直排列：上 +5%、下 -5%）
         else if (currentTab === 'tab4') {
-          const al = aiStruct['4_allocation'] || {};
-          const assets = [
-            { key: 'fund', name: `主動式基金 (${al.top_fund || '優選'})`, color: '#ff9100' },
-            { key: 'etf_00935', name: '00935 科技ETF', color: '#00bcd4' },
-            { key: 'bond_00865B', name: '00865B 美國短債', color: '#d500f9' },
-            { key: 'cash', name: '台幣定存 (安全氣囊)', color: '#00e676' }
-          ];  
-          const total = allocState.fund + allocState.etf_00935 + allocState.bond_00865B + allocState.cash;
-          const cardsHtml = assets.map(a => {
-            const v = allocState[a.key];
-            const diff = v - 25;
-            const diffStr = diff === 0 ? '基準 0%' : (diff > 0 ? `+${diff}%` : `${diff}%`);
+          const al = window.allocState || { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+          const info = window.aiStruct?.['4_allocation'] || {};
+          const items = [
+            { key: 'fund', label: '主動台股基金', sub: info.top_fund ? `首選：${info.top_fund}` : '精選主動式', color: '#00e676' },
+            { key: 'etf_00935', label: '00935 科技ETF', sub: '台灣新科技50', color: '#29b6f6' },
+            { key: 'bond_00865B', label: '00865B 美短債', sub: '防禦避險部位', color: '#ffd54f' },
+            { key: 'cash', label: '台幣定存/現金', sub: '機動保留銀彈', color: '#b0bec5' }
+          ];
+
+          const cardsHtml = items.map(it => {
+            const val = Number(al[it.key] ?? 25);
+            const diff = val - 25;
+            const diffStr = diff > 0 ? `+${diff}%` : `${diff}%`;
+            const diffColor = diff > 0 ? '#00e676' : (diff < 0 ? '#ff5252' : '#9db2bf');
+
             return `
-              <div class="ai-metric-card" style="border-top:3px solid ${a.color}; text-align:center;">
-                <div class="ai-metric-label" style="color:#e0e3eb; font-weight:600;">${a.name}</div>
-                <div style="font-size:22px; font-weight:800; color:${a.color}; margin:6px 0;">${v}%</div>
-                <div style="font-size:11.5px; color:#868993; margin-bottom:8px;">較25%基準：${diffStr}</div>
-                <div style="display:flex; justify-content:center; gap:8px;">
-                  <button type="button" class="alloc-btn" onclick="adjustAlloc('${a.key}', -5)" ${v <= 0 ? 'disabled' : ''}>-5%</button>
-                  <button type="button" class="alloc-btn" onclick="adjustAlloc('${a.key}', 5)" ${v >= 100 ? 'disabled' : ''}>+5%</button>
+              <div style="background:#1e222d; border:1px solid #363a45; border-radius:6px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <!-- 左側：標題、目前比例、與25%基準比較 -->
+                <div style="flex:1; min-width:0;">
+                  <div style="font-size:12px; font-weight:bold; color:${it.color}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${it.label}</div>
+                  <div style="font-size:20px; font-weight:bold; color:#fff; line-height:1.25; margin:2px 0;">${val}%</div>
+                  <div style="font-size:11px; color:${diffColor};">較25%基準：${diffStr}</div>
                 </div>
-              </div>`;
+
+                <!-- 右側：垂直排列按鈕（上 +5%、下 -5%） -->
+                <div style="display:flex; flex-direction:column; gap:4px; flex-shrink:0;">
+                  <button type="button" class="alloc-btn" style="padding:3px 9px; font-size:11.5px; line-height:1.2; text-align:center;" onclick="adjustAlloc('${it.key}', 5)">+5%</button>
+                  <button type="button" class="alloc-btn" style="padding:3px 9px; font-size:11.5px; line-height:1.2; text-align:center;" onclick="adjustAlloc('${it.key}', -5)">-5%</button>
+                </div>
+              </div>
+            `;
           }).join('');
 
           bodyEl.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-              <span>⚖️ <strong>AI 配置邏輯：</strong>${al.reason || '--'}</span>
-              <div>
-                <span style="font-size:12px; color:#ffd54f; margin-right:8px;">總水位：${total}%</span>
-                <button type="button" class="alloc-btn" style="font-size:12px;" onclick="resetAlloc('ai')">套用 AI 建議</button>
-                <button type="button" class="alloc-btn" style="font-size:12px;" onclick="resetAlloc('base')">重設 25% 均等</button>
-              </div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              ${cardsHtml}
             </div>
-            <div class="ai-metric-grid">${cardsHtml}</div>`;
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:8px 12px; font-size:12.5px; line-height:1.6; color:#e0e3eb;">
+              <div style="flex:1; min-width:220px;">
+                <span style="color:#ffd54f; font-weight:bold;">💡 配置邏輯：</span>${info.reason || '依多尺度 Z-Score 與籌碼動態調整權重。'}
+              </div>
+              <button type="button" class="alloc-btn" style="font-size:11.5px; white-space:nowrap;" onclick="resetAllocToAi()">↺ 還原 AI 建議比例</button>
+            </div>
+          `;
         }
+
 
         // 5. 3-3-4 分批建倉與停損（簡易畫風階梯軌跡圖）
         else if (currentTab === 'tab5') {
