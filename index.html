@@ -417,12 +417,13 @@ const Z2_SIGNAL_FUNDS = [
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
       let officialBackupStruct = null;
 
-      window.autoPrefillMarketData = async function(forceRefresh = false) {
+            window.autoPrefillMarketData = async function(forceRefresh = false) {
         const hintEl = document.getElementById('sim-data-hint');
-        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入最新報價...';
+        if (hintEl) hintEl.textContent = '⏳ 正在自動帶入盤中報價...';
 
+        let baseDateStr = '最新';
         try {
-          // 1. 先從同網域 data.json 取得最新官方基準價
+          // 1. 先從同網域 data.json 取得最新官方基準價作為保底
           const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
           const b = dResp.benchmarks || {};
           const getLast = (obj) => {
@@ -434,43 +435,84 @@ const Z2_SIGNAL_FUNDS = [
           const last2330 = getLast(b['台積電(2330)'] || {});
           const last00935 = getLast(b['00935'] || {});
           const last00865b = getLast(b['00865B'] || {});
-          let baseDateStr = lastTwii.d || '最新';
+          baseDateStr = lastTwii.d || '最新';
 
           if (!simInputCache.twii || forceRefresh) simInputCache.twii = lastTwii.v;
           if (!simInputCache.p2330 || forceRefresh) simInputCache.p2330 = last2330.v;
           if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = last00935.v;
           if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = last00865b.v;
 
-          // 2. 靜默嘗試從 FinMind 抓今日最新報價（支援 CORS，絕不噴紅字）
-          const todayStr = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-          const fmList = [
-            { key: 'twii', id: 'TAIEX' },
-            { key: 'p2330', id: '2330' },
-            { key: 'p00935', id: '00935' },
-            { key: 'p00865b', id: '00865B' }
-          ];
-          let updatedToday = 0;
-          await Promise.all(fmList.map(async (item) => {
-            try {
-              const fmHost = "https://api." + "finmindtrade.com";
-              const u = fmHost + "/api/v4/data?dataset=TaiwanStockPrice&data_id=" + item.id + "&start_date=" + todayStr;
-              const r = await fetch(u);
-              if (r.ok) {
-                const j = await r.json();
-                if (j.data && j.data.length > 0) {
-                  const latest = j.data[j.data.length - 1];
-                  if (latest.close > 0) {
-                    simInputCache[item.key] = latest.close;
-                    baseDateStr = latest.date;
-                    updatedToday++;
+          // 2A. 優先查詢台灣證交所 TWSE MIS 盤中即時報價（延遲約數秒）
+          let gotIntraday = false;
+          let sourceText = '';
+          try {
+            const misHost = "https://mis.twse." + "com.tw";
+            const twseUrl = `${misHost}/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw|tse_2330.tw|tse_00935.tw|otc_00865B.tw&json=1&delay=0&_=${Date.now()}`;
+            const proxyUrl = "https://api.allorigins." + "win/get?url=" + encodeURIComponent(twseUrl);
+            const r = await fetch(proxyUrl);
+            if (r.ok) {
+              const w = await r.json();
+              const j = JSON.parse(w.contents || '{}');
+              const arr = j.msgArray || [];
+              const parseP = (item) => {
+                if (!item) return null;
+                let p = parseFloat(item.z); // 盤中最新成交價
+                if (isNaN(p) || p <= 0) {
+                  const bid = parseFloat((item.b || '').split('_')[0]); // 若無成交則取最佳買價
+                  p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
+                }
+                return (!isNaN(p) && p > 0) ? p : null;
+              };
+              const pMap = {};
+              arr.forEach(m => { pMap[m.c] = parseP(m); });
+
+              if (pMap['t00'] || pMap['2330']) {
+                if (pMap['t00']) simInputCache.twii = pMap['t00'];
+                if (pMap['2330']) simInputCache.p2330 = pMap['2330'];
+                if (pMap['00935']) simInputCache.p00935 = pMap['00935'];
+                if (pMap['00865B']) simInputCache.p00865b = pMap['00865B'];
+                const tStr = new Date().toTimeString().slice(0, 8);
+                gotIntraday = true;
+                sourceText = `🟢 已帶入證交所盤中報價 (${tStr}，可直接微調)`;
+              }
+            }
+          } catch (_) {}
+
+          // 2B. 若證交所轉發逾時，自動備援查詢 Yahoo Finance 盤中延遲報價（約延遲 15 分鐘）
+          if (!gotIntraday) {
+            const yList = [
+              { key: 'twii', sym: '%5ETWII' },
+              { key: 'p2330', sym: '2330.TW' },
+              { key: 'p00935', sym: '00935.TW' },
+              { key: 'p00865b', sym: '00865B.TWO' }
+            ];
+            let yHit = 0;
+            await Promise.all(yList.map(async (item) => {
+              try {
+                const yHost = "https://query1.finance." + "yahoo.com";
+                const yUrl = `${yHost}/v8/finance/chart/${item.sym}?interval=1m&range=1d`;
+                const pUrl = "https://api.allorigins." + "win/get?url=" + encodeURIComponent(yUrl);
+                const r = await fetch(pUrl);
+                if (r.ok) {
+                  const w = await r.json();
+                  const j = JSON.parse(w.contents || '{}');
+                  const price = j.chart?.result?.[0]?.meta?.regularMarketPrice;
+                  if (price && price > 0) {
+                    simInputCache[item.key] = Number(price.toFixed(2));
+                    yHit++;
                   }
                 }
-              }
-            } catch (_) {}
-          }));
+              } catch (_) {}
+            }));
+            if (yHit > 0) {
+              const tStr = new Date().toTimeString().slice(0, 8);
+              gotIntraday = true;
+              sourceText = `🟡 已帶入 Yahoo 盤中延遲報價 (${tStr}，約延遲15分)`;
+            }
+          }
 
-          simInputCache.sourceHint = updatedToday > 0
-            ? `✅ 已自動帶入最新收盤價 (${baseDateStr}，可直接微調為盤中報價)`
+          simInputCache.sourceHint = gotIntraday
+            ? sourceText
             : `✅ 已自動帶入 data.json 基準價 (${baseDateStr}，可直接修改為盤中報價)`;
         } catch (_) {
           simInputCache.sourceHint = 'ℹ️ 請直接輸入目前看盤報價後按推算';
@@ -484,6 +526,7 @@ const Z2_SIGNAL_FUNDS = [
           if (hintEl) hintEl.textContent = simInputCache.sourceHint;
         }
       };
+
 
 
       window.restoreOfficialReport = function() {
