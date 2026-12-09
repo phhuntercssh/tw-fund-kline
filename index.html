@@ -528,13 +528,6 @@ const Z2_SIGNAL_FUNDS = [
         const statusEl = document.getElementById('key-save-status');
         if (statusEl) { statusEl.textContent = '✅ 已就緒'; statusEl.style.color = '#00e676'; }
 
-  
-      window.runIntradaySimulation = async function() {
-        const userApiKey = localStorage.getItem('user_gemini_api_key');
-        if (!userApiKey) {
-          alert('請先點擊右上角「設定本機 API Key」貼上您的 Gemini API Key！');
-          return;
-        }
         const resBox = document.getElementById('sim-result-box');
         const btn = document.getElementById('btn-run-sim');
         resBox.style.display = 'block';
@@ -582,6 +575,7 @@ const Z2_SIGNAL_FUNDS = [
             const std = Math.sqrt(sl.reduce((a, b) => a + (b - mean) ** 2, 0) / win);
             return std > 1e-9 ? Number(((sl[sl.length - 1] - mean) / std).toFixed(2)) : 0;
           };
+
 
           const dates935 = Object.keys(bData['00935'] || {}).sort();
           const ratio935_865 = dates935.map(d => (bData['00935'][d] / (bData['00865B'][d] || 1)));
