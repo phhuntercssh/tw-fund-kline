@@ -1475,15 +1475,86 @@ ${JSON.stringify(simSummary)}`;
         const bodyEl = document.getElementById('ai-tab-body');
         if (!aiStruct) return;
 
-        // 1. 籌碼與位階
+        // 1. 籌碼與位階（完整區分上市/上櫃三大法人現貨 + 上市/上櫃融資與維持率 + 期貨未平倉）
         if (currentTab === 'tab1') {
           const c = aiStruct['1_chips'] || {};
+          const chipsMap = rawData?.chips_daily || {};
+          const chipDates = Object.keys(chipsMap).sort();
+
+          // 優先順序：歷史回看選定日 > 圖表點擊日 > chips_daily 最新交易日
+          const badgeDate = document.getElementById('sim-mode-badge')?.textContent?.match(/20\d{2}-\d{2}-\d{2}/)?.[0];
+          const targetChipDate = (badgeDate && chipsMap[badgeDate])
+            ? badgeDate
+            : ((window.lastClickedChartDate && chipsMap[window.lastClickedChartDate])
+              ? window.lastClickedChartDate
+              : (chipDates.length ? chipDates[chipDates.length - 1] : ''));
+          const cd = chipsMap[targetChipDate] || {};
+
+          // 取得前一日籌碼以計算期貨單日增減
+          const curIdx = chipDates.indexOf(targetChipDate);
+          const prevCd = (curIdx > 0) ? (chipsMap[chipDates[curIdx - 1]] || {}) : {};
+
+          const fmtB = (v) => {
+            if (typeof v !== 'number') return '--';
+            const col = v > 0 ? '#ef5350' : (v < 0 ? '#00e676' : '#cfd8dc');
+            return `<b style="color:${col};">${v > 0 ? '+' : ''}${v.toFixed(1)}億</b>`;
+          };
+
+          const fmtDiff = (v) => {
+            if (typeof v !== 'number') return '--';
+            const col = v > 0 ? '#ef5350' : (v < 0 ? '#00e676' : '#cfd8dc');
+            return `<span style="color:${col}; font-weight:bold;">${v > 0 ? '+' : ''}${v.toFixed(1)}億</span>`;
+          };
+
+          const spotBarHtml = targetChipDate ? `
+            <div style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:6px 10px; margin-bottom:8px; font-size:12px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+              <span style="color:#ffd54f; font-weight:bold;">📊 現貨三大法人 (${targetChipDate})：</span>
+              <span>上市外資 ${fmtB(cd['上市_外資買賣超_億'])} ｜ 投信 ${fmtB(cd['上市_投信買賣超_億'])} ｜ 自營 ${fmtB(cd['上市_自營商買賣超_億'])}</span>
+              <span style="color:#787b86;">|</span>
+              <span>上櫃外資 ${fmtB(cd['上櫃_外資買賣超_億'])} ｜ 投信 ${fmtB(cd['上櫃_投信買賣超_億'])} ｜ 自營 ${fmtB(cd['上櫃_自營商買賣超_億'])}</span>
+            </div>` : '';
+
+          // 外資與投信台指期未平倉（優先用 chips_daily 精準數據，無則用 AI 摘要文字）
+          let foreignOiHtml = c.foreign_oi || '--';
+          if (typeof cd['台指期_外資淨未平倉_口'] === 'number') {
+            const fOi = cd['台指期_外資淨未平倉_口'];
+            const fChg = typeof prevCd['台指期_外資淨未平倉_口'] === 'number' ? (fOi - prevCd['台指期_外資淨未平倉_口']) : 0;
+            foreignOiHtml = `${fOi.toLocaleString()}口 (${fChg >= 0 ? '+' : ''}${fChg.toLocaleString()})`;
+          }
+
+          let trustOiHtml = c.trust_oi || '--';
+          if (typeof cd['台指期_投信淨未平倉_口'] === 'number') {
+            const tOi = cd['台指期_投信淨未平倉_口'];
+            const tChg = typeof prevCd['台指期_投信淨未平倉_口'] === 'number' ? (tOi - prevCd['台指期_投信淨未平倉_口']) : 0;
+            trustOiHtml = `${tOi.toLocaleString()}口 (${tChg >= 0 ? '+' : ''}${tChg.toLocaleString()})`;
+          }
+
+          // 上市 / 上櫃融資餘額、單日增減與融資維持率
+          let marginHtml = c.margin || '--';
+          if (typeof cd['上市融資餘額_億'] === 'number' && cd['上市融資餘額_億'] > 100) {
+            const twseM = cd['上市融資餘額_億'].toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+            const twseDiff = fmtDiff(cd['上市融資增減_億']);
+            const tpexM = (typeof cd['上櫃融資餘額_億'] === 'number')
+              ? cd['上櫃融資餘額_億'].toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+              : '--';
+            const tpexDiff = fmtDiff(cd['上櫃融資增減_億']);
+            const maintBadge = (typeof cd['大盤融資維持率_%'] === 'number')
+              ? `<span style="color:${cd['大盤融資維持率_%'] < 145 ? '#ff5252' : '#00e676'}; font-weight:bold;">維持率 ${cd['大盤融資維持率_%']}%</span>`
+              : '';
+            marginHtml = `
+              <div style="font-size:12px; line-height:1.45; font-weight:normal;">
+                <div>上市：<b>${twseM}億</b> (${twseDiff})</div>
+                <div>上櫃：<b>${tpexM}億</b> (${tpexDiff}) ${maintBadge ? '｜ ' + maintBadge : ''}</div>
+              </div>`;
+          }
+
           bodyEl.innerHTML = `
             <div style="margin-bottom:8px; color:#e0e3eb;">📌 <strong>籌碼總評：</strong>${c.summary || '--'}</div>
+            ${spotBarHtml}
             <div class="ai-metric-grid">
-              <div class="ai-metric-card"><div class="ai-metric-label">外資台指期淨未平倉</div><div class="ai-metric-val">${c.foreign_oi || '--'}</div></div>
-              <div class="ai-metric-card"><div class="ai-metric-label">投信台指期淨未平倉</div><div class="ai-metric-val" style="color:#4dabf7;">${c.trust_oi || '--'}</div></div>
-              <div class="ai-metric-card"><div class="ai-metric-label">大盤融資餘額與增減</div><div class="ai-metric-val" style="color:#ff8a65;">${c.margin || '--'}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">外資台指期淨未平倉</div><div class="ai-metric-val">${foreignOiHtml}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">投信台指期淨未平倉</div><div class="ai-metric-val" style="color:#4dabf7;">${trustOiHtml}</div></div>
+              <div class="ai-metric-card"><div class="ai-metric-label">上市 / 上櫃融資水位與維持率</div><div class="ai-metric-val" style="color:#ff8a65;">${marginHtml}</div></div>
               <div class="ai-metric-card"><div class="ai-metric-label">120日宏觀位階百分位</div><div class="ai-metric-val" style="color:#00e676;">${c.rank_120d || '--'}</div></div>
             </div>`;
         }
