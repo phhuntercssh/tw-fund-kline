@@ -502,6 +502,33 @@ const Z2_SIGNAL_FUNDS = [
         if (tab2Btn) tab2Btn.click();
       };
 
+
+      window.saveInlineGeminiKey = function() {
+        const inp = document.getElementById('input-gemini-key');
+        const statusEl = document.getElementById('key-save-status');
+        if (!inp) return;
+        const val = inp.value.trim();
+        if (!val) {
+          localStorage.removeItem('user_gemini_api_key');
+          if (statusEl) { statusEl.textContent = '⚠️ 已清除'; statusEl.style.color = '#ff8a80'; }
+          return;
+        }
+        localStorage.setItem('user_gemini_api_key', val);
+        if (statusEl) { statusEl.textContent = '✅ 儲存成功！'; statusEl.style.color = '#00e676'; }
+      };
+
+      window.runIntradaySimulation = async function() {
+        const inpEl = document.getElementById('input-gemini-key');
+        const userApiKey = (inpEl && inpEl.value.trim()) ? inpEl.value.trim() : (localStorage.getItem('user_gemini_api_key') || '');
+        if (!userApiKey) {
+          alert('請先在上方「本機 API Key」欄位貼上您的 Gemini API Key！');
+          return;
+        }
+        localStorage.setItem('user_gemini_api_key', userApiKey);
+        const statusEl = document.getElementById('key-save-status');
+        if (statusEl) { statusEl.textContent = '✅ 已就緒'; statusEl.style.color = '#00e676'; }
+
+  
       window.runIntradaySimulation = async function() {
         const userApiKey = localStorage.getItem('user_gemini_api_key');
         if (!userApiKey) {
@@ -975,7 +1002,7 @@ ${JSON.stringify(simSummary)}`;
               <input id="sim-note" type="text" value="${simInputCache.note}" oninput="simInputCache.note=this.value" placeholder="選填補充（例如：外資盤中大賣、或費半大漲2%）" style="flex:1; background:#131722; border:1px solid #363a45; color:#fff; padding:6px 10px; border-radius:4px;">
               <button type="button" id="btn-run-sim" class="alloc-btn" style="background:#2962ff; padding:6px 14px; white-space:nowrap;" onclick="runIntradaySimulation()">🚀 立即推算並請教 AI</button>
             </div>
-            <div id="sim-result-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:10px 12px; font-size:13px; line-height:1.65; color:#e0e3eb; display:none;"></div>
+            <div id="sim-result-box" style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:10px 12px; font-size:13px; line-height:1.65; color:#e0e3eb; display:${simInputCache.lastRunHtml ? 'block' : 'none'};">${simInputCache.lastRunHtml || ''}</div>
           `;
           // 首次開啟若尚無快取數字，自動執行一次抓取預填
           if (!simInputCache.twii) {
