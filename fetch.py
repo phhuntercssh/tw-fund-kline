@@ -455,15 +455,15 @@ def update_all_chips_daily(session, existing_chips=None, start_date="2023-01-01"
             if not df_m.empty and "MarginPurchaseTodayBalance" in df_m.columns:
                 df_m = df_m.sort_values("date").reset_index(drop=True)
                 sample_val = float(df_m["MarginPurchaseTodayBalance"].iloc[-1])
-                # 依數值量級自動校準為「億元」（台股大盤正常約 2,000 ~ 4,500 億元）
+                # 依數值量級自動校準為「億元」（台股上市大盤融資餘額正常約在 2,000 ~ 4,500 億元）
                 if sample_val > 1e10:
-                    divisor = 1e8      # 單位為「元」
+                    divisor = 1e8      # 單位為「元」 (如 325,000,000,000 -> 3,250.00 億)
                 elif sample_val > 1e7:
-                    divisor = 1e5      # 單位為「千元」
+                    divisor = 1e5      # 單位為「千元」 (如 325,000,000 -> 3,250.00 億)
                 elif sample_val > 1e5:
-                    divisor = 1e2      # 單位為「百萬元」
+                    divisor = 1e2      # 單位為「百萬元」 (如 325,000 -> 3,250.00 億)
                 else:
-                    divisor = 1.0      # 本身即為「億元」
+                    divisor = 1.0      # 本身即為「億元」 (如 3,250.00 -> 3,250.00 億)
 
                 df_m["margin_b"] = df_m["MarginPurchaseTodayBalance"] / divisor
                 df_m["margin_chg"] = df_m["margin_b"].diff().fillna(0.0)
