@@ -58,12 +58,13 @@ jobs:
         run: |
           git config --local user.email "github-actions[bot]@https://github.com"
           git config --local user.name "github-actions[bot]"
-          # 將 data.json、latest.json、commentary.json 與 ai_history.json 一併加入版本控制
-          git add data.json latest.json commentary.json ai_history.json lightweight-charts.js .nojekyll || true
+          # 將 data.json、market_raw.json、latest.json、commentary.json 與 ai_history.json 一併加入版本控制
+          git add data.json market_raw.json latest.json commentary.json ai_history.json lightweight-charts.js .nojekyll || true
           if ! git diff --quiet --staged; then
-            git commit -m "Update fund data and AI summary $(date +'%Y-%m-%d')"
+            git commit -m "Update fund data, raw cache and AI summary $(date +'%Y-%m-%d')"
             git pull --rebase --autostash -X theirs origin main
             git push
           fi
+
 
 
