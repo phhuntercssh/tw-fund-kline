@@ -686,21 +686,31 @@ def update_all_chips_daily(
 # 程式框 5 / 6：零延遲波段轉折判斷引擎與極速純數字檔 market_raw.json
 # ==========================================
 def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
-  """回傳純數字陣列：[收盤價, 波段漲幅%, 高點回撤%, 轉折代碼(1買/-1賣/-2系統風險/0行進)]"""
+  """
+    升級版五階段波段轉折引擎（兼顧「早期轉弱預警」與「底部完成測試右側訊號」）：
+    回傳純數字陣列：[收盤價, 波段漲幅%, 高點回撤%, 轉折代碼]
+    代碼定義：
+       0: 趨勢行進中
+       1: 🟢 多頭技術性回測買點（守季線）
+       2: 🔵 底部完成測試（不再破底＋站回月線翻揚，右側買點）
+      -1: 🔴 波段漲幅滿足／過熱警戒
+      -3: 🟠 早期動能轉弱預警（跌破月線且月線下彎，提早避開主跌段）
+      -2: 🚨 系統性大回檔主跌段（仍在破底且壓在月線下，切勿接刀）
+    """
   profiles = {
       "00935": {
           "rally_warn": 0.25,
           "rally_max": 0.35,
           "pb_min": -0.10,
           "pb_max": -0.18,
-          "mdd_warn": -0.25,
+          "mdd_warn": -0.20,
       },
       "00981A": {
           "rally_warn": 0.30,
           "rally_max": 0.45,
           "pb_min": -0.15,
           "pb_max": -0.25,
-          "mdd_warn": -0.30,
+          "mdd_warn": -0.25,
       },
   }
   cfg = profiles.get(target_type, profiles["00981A"])
@@ -714,20 +724,56 @@ def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
   for i, d in enumerate(dates):
     win_90 = closes[max(0, i - 89) : i + 1]
     win_60 = closes[max(0, i - 59) : i + 1]
+    win_20 = closes[max(0, i - 19) : i + 1]
+    win_10 = closes[max(0, i - 9) : i + 1]
+
     s_high, s_low = max(win_90), min(win_90)
     ma60 = sum(win_60) / len(win_60)
+    ma20 = sum(win_20) / len(win_20)
+
+    # 計算 3 日前的 20MA，用來判斷月線斜率是否翻揚或下彎
+    prev_win_20 = closes[max(0, i - 22) : max(1, i - 2)]
+    prev_ma20 = sum(prev_win_20) / len(prev_win_20)
+    ma20_rising = ma20 > prev_ma20
+    ma20_falling = ma20 < prev_ma20
+
     cur = closes[i]
+    low_10d = min(win_10)
+    # 判斷近 10 日是否已經止跌（沒有再創 90 日新低，且脫離最低點超過 3%）
+    no_new_low = (low_10d > s_low) or (cur >= s_low * 1.035)
 
     rally = (cur - s_low) / s_low if s_low > 0 else 0.0
     dd = (cur - s_high) / s_high if s_high > 0 else 0.0
     r120 = rank_120d_map.get(d, 50.0)
+
     above_ma60 = cur >= ma60
+    above_ma20 = cur >= ma20
 
     code = 0
-    if dd <= cfg["mdd_warn"] or (dd < cfg["pb_max"] and not above_ma60):
+    # 1. 【底部完成測試 (code = 2)】：曾經歷深幅回檔(dd <= -18% 或低位階 r < 25%)，但已不再破底且站回 20MA
+    if (
+        (dd <= -0.18 or r120 <= 25.0)
+        and no_new_low
+        and above_ma20
+        and ma20_rising
+    ):
+      code = 2
+
+    # 2. 【系統性大回檔主跌段 (code = -2)】：深幅回檔且仍壓在 20MA 之下（尚未完成底部測試）
+    elif (dd <= cfg["mdd_warn"] or (dd < cfg["pb_max"] and not above_ma60)) and (
+        not above_ma20
+    ):
       code = -2
+
+    # 3. 【早期動能轉弱預警 (code = -3)】：高點剛回落 -5% ~ -18%，但已跌破 20MA 且月線下彎（提早逃命訊號）
+    elif (-0.18 < dd <= -0.05) and (not above_ma20) and ma20_falling:
+      code = -3
+
+    # 4. 【多頭正常技術性回測買點 (code = 1)】：季線之上正常回檔
     elif cfg["pb_max"] <= dd <= cfg["pb_min"] and above_ma60:
       code = 1
+
+    # 5. 【波段漲幅滿足/過熱警戒 (code = -1)】
     elif rally >= cfg["rally_max"] or (
         rally >= cfg["rally_warn"] and r120 >= 80.0
     ):
@@ -740,6 +786,7 @@ def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
         code,
     ]
   return signals
+
 
 
 def export_market_raw_json(
