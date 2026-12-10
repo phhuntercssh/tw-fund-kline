@@ -411,6 +411,64 @@ const Z2_SIGNAL_FUNDS = [
     downColor: '#00e5ff'
   }
 ];
+
+  
+// ==========================================
+// 1. 狀態代碼對照字典（對應 market_raw.json 純數字）
+// ==========================================
+const TURN_TEXT = {
+  "0":  { label: "趨勢行進中", color: "#94a3b8" },
+  "1":  { label: "🟢 多頭回測買點 (守季線)", color: "#22c55e" },
+  "2":  { label: "🔵 底部完成測試 (站回月線翻揚)", color: "#38bdf8" },
+  "-1": { label: "🔴 波段漲幅滿足 / 過熱警戒", color: "#ef4444" },
+  "-3": { label: "🟠 早期動能轉弱 (破月線下彎)", color: "#f97316" },
+  "-2": { label: "🚨 系統性大回檔主跌段 (勿接刀)", color: "#dc2626" }
+};
+
+const TSMC_TEXT = {
+  "1":  "多頭守月線",
+  "0":  "高檔震盪",
+  "-1": "破月線轉弱"
+};
+
+// 全域記憶體快取（查詢時間複雜度 O(1)，確保滑動 0 延遲）
+let rawMarketMap = new Map();
+let aiHistoryMap = new Map();
+let currentHoverDate = null;
+let aiRenderTimer = null;
+
+// 網頁啟動時並行載入兩份分離檔案（加入時間戳避免瀏覽器快取舊檔）
+async function initQuantDataEngine() {
+  const ts = Date.now();
+  try {
+    const [rawRes, aiRes] = await Promise.all([
+      fetch(`market_raw.json?t=${ts}`),
+      fetch(`ai_history.json?t=${ts}`).catch(() => null)
+    ]);
+
+    if (rawRes && rawRes.ok) {
+      const rawJson = await rawRes.json();
+      rawMarketMap = new Map(Object.entries(rawJson));
+      console.log(`✅ 已載入 market_raw.json (${rawMarketMap.size} 交易日)`);
+    }
+
+    if (aiRes && aiRes.ok) {
+      const aiJson = await aiRes.json();
+      aiHistoryMap = new Map(Object.entries(aiJson));
+      console.log(`✅ 已載入 ai_history.json (${aiHistoryMap.size} 筆歷史評論)`);
+    }
+
+    // 預設渲染最新一個交易日
+    const allDates = Array.from(rawMarketMap.keys()).sort();
+    if (allDates.length > 0) {
+      onChartDateHover(allDates[allDates.length - 1]);
+    }
+  } catch (err) {
+    console.error("初始化量化快取失敗:", err);
+  }
+}
+
+
   
 
       // 保存盤後正式版資料，方便隨時一鍵還原
@@ -3199,6 +3257,222 @@ function renderAll() {
   }
 }
 
+
+// ==========================================
+// 2. 雙軌渲染：軌道 A (0ms 硬數據) + 軌道 B (150ms 防抖 AI 評論)
+// ==========================================
+function onChartDateHover(dateStr) {
+  if (!dateStr || dateStr === currentHoverDate) return;
+  currentHoverDate = dateStr;
+
+  // 【軌道 A：0 延遲即時更新硬數據、四維度共振與轉折燈號】
+  renderHardMetricsInstant(dateStr);
+
+  // 【軌道 B：150ms 防抖載入 ai_history.json 評論（滑鼠快速掃過時不浪費效能）】
+  clearTimeout(aiRenderTimer);
+  aiRenderTimer = setTimeout(() => {
+    renderAiConsolePanel(dateStr);
+  }, 150);
+}
+
+// 軌道 A：瞬間渲染純數字指標（不重繪整個 DOM，只更新數值與顏色）
+function renderHardMetricsInstant(dateStr) {
+  const r = rawMarketMap.get(dateStr);
+  const dateBadge = document.getElementById("console-active-date");
+  if (dateBadge) dateBadge.textContent = dateStr;
+  if (!r) return;
+
+  // 輔助函式：格式化正負數字並自動套用台股紅漲綠跌色彩
+  const fmtNum = (val, unit = "", isInt = false) => {
+    const num = Number(val) || 0;
+    const sign = num > 0 ? "+" : "";
+    const color = num > 0 ? "#ef4444" : (num < 0 ? "#22c55e" : "#cbd5e1");
+    const str = isInt ? num.toLocaleString() : num.toFixed(1);
+    return `<span style="color:${color}; font-variant-numeric:tabular-nums;">${sign}${str}${unit}</span>`;
+  };
+
+  // 更新硬數據欄位（請確保您的控制台 HTML 有對應的 ID，或依實際 ID 調整）
+  const setHtml = (id, html) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  };
+
+  // 1. 大盤與 120日宏觀位階
+  setHtml("raw-index-rank", `${r.c.toLocaleString()} 點 ｜ 位階 <b>${r.r}%</b>`);
+
+  // 2. 外資與投信現貨 / 期貨增減
+  const [fTwse, fTpex, fStreak] = r.f_s ||;
+  const [fOi, fOiChg] = r.f_o ||;
+  setHtml("raw-foreign", `上市 ${fmtNum(fTwse, "億")} / 上櫃 ${fmtNum(fTpex, "億")} (連${fStreak}日) ｜ 期貨 ${fmtNum(fOi, "口", true)} (${fmtNum(fOiChg, "", true)})`);
+
+  const [tTwse, tTpex, tStreak] = r.t_s ||;
+  const [tOi, tOiChg] = r.t_o ||;
+  setHtml("raw-trust", `上市 ${fmtNum(tTwse, "億")} / 上櫃 ${fmtNum(tTpex, "億")} (連${tStreak}日) ｜ 期貨 ${fmtNum(tOi, "口", true)} (${fmtNum(tOiChg, "", true)})`);
+
+  // 3. 大盤融資與維持率
+  const [mBal, mChg1d, mChgBand, mMaint] = r.m ||;
+  setHtml("raw-margin", `餘額 ${mBal.toLocaleString()}億 (${fmtNum(mChg1d, "億")}) ｜ 波段 ${fmtNum(mChgBand, "億")} ｜ 維持率 <b>${mMaint}%</b>`);
+
+  // 4. 00935 / 00981A 五階段轉折燈號 & 四維度共振
+  const e935 = r.etf_935 ||;
+  const e981a = r.etf_981a ||;
+  const t935 = TURN_TEXT[String(e935[3])] || TURN_TEXT["0"];
+  const t981a = TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"];
+  const [z15Avg, bondZ15, tsmcCode] = r.macro_4d ||;
+
+  setHtml("raw-swing-signals", `
+    <div>00935 (${e935[0]}元 | 回撤${e935[2]}%)：<b style="color:${t935.color}">${t935.label}</b></div>
+    <div>00981A (${e981a[0]}元 | 回撤${e981a[2]}%)：<b style="color:${t981a.color}">${t981a.label}</b></div>
+    <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+      四維度共振：主動基金Z15 ${fmtNum(z15Avg)} ｜ 股債Z15 ${fmtNum(bondZ15)} ｜ 台積電：<b>${TSMC_TEXT[String(tsmcCode)] || "震盪"}</b>
+    </div>
+  `);
+}
+
+// 軌道 B：渲染 AI 6 大模組評論，若無資料則顯示「⚡ 發動該日評論並寫入」按鈕
+function renderAiConsolePanel(dateStr) {
+  const aiContainer = document.getElementById("ai-review-content");
+  if (!aiContainer) return;
+
+  const aiRecord = aiHistoryMap.get(dateStr);
+
+  if (aiRecord && aiRecord["1_chips"]) {
+    // 已有該日評論：直接呼叫您原本的 AI 控制台渲染函式（例如 renderStructuredCommentary）
+    if (typeof renderStructuredCommentary === "function") {
+      renderStructuredCommentary(aiRecord, dateStr);
+    } else {
+      // 備用渲染模板
+      const c1 = aiRecord["1_chips"] || {};
+      const c2 = aiRecord["2_zscore"] || {};
+      aiContainer.innerHTML = `
+        <div class="ai-loaded-card">
+          <div style="font-weight:bold; color:#38bdf8; margin-bottom:6px;">📅 ${dateStr} AI 量化策略紀錄（${c2.status || "已存檔"}）</div>
+          <p style="margin:4px 0;"><b>籌碼總結：</b>${c1.summary || ""}</p>
+          <p style="margin:4px 0;"><b>外資動向：</b>${c1.foreign_oi || ""}</p>
+          <p style="margin:4px 0;"><b>投信動向：</b>${c1.trust_oi || ""}</p>
+          <p style="margin:4px 0;"><b>融資水位：</b>${c1.margin || ""}</p>
+          <p style="margin:4px 0;"><b>多尺度判讀：</b>${c2.summary || ""}</p>
+        </div>
+      `;
+    }
+  } else {
+    // 無該日評論：顯示與【AI回看】相同的發動並寫入按鈕
+    aiContainer.innerHTML = `
+      <div class="ai-empty-prompt" style="text-align:center; padding:18px; border:1px dashed #475569; border-radius:8px; background:rgba(15,23,42,0.5);">
+        <div style="color:#94a3b8; font-size:13px; margin-bottom:10px;">
+          📅 <b>${dateStr}</b> 尚無寫入 AI 量化評論（上方已即時載入該日真實籌碼與轉折燈號）
+        </div>
+        <button id="btn-trigger-ai-${dateStr}"
+                onclick="triggerAiReviewAndSave('${dateStr}')"
+                style="background:linear-gradient(135deg,#2563eb,#0284c7); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:bold; cursor:pointer; box-shadow:0 2px 8px rgba(2,132,199,0.4);">
+          ⚡ 發動該日評論並寫入
+        </button>
+      </div>
+    `;
+  }
+}
+
+// ==========================================
+// 4. 點擊「⚡ 發動該日評論並寫入」的統一橋接函式
+// ==========================================
+async function triggerAiReviewAndSave(dateStr) {
+  const btn = document.getElementById(`btn-trigger-ai-${dateStr}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = "⏳ 正在讀取該日真實籌碼並呼叫 AI...";
+  }
+
+  // 1. 從記憶體取出該日 100% 真實純數字（徹底解決以前回測沒數字的問題！）
+  const r = rawMarketMap.get(dateStr);
+  if (!r) {
+    alert(`找不到 ${dateStr} 的 market_raw.json 數據，請確認該日期是否在近 300 個交易日內。`);
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = "⚡ 發動該日評論並寫入";
+    }
+    return;
+  }
+
+  // 2. 將純數字組裝成「強制引用硬數據字串」，餵給 AI 時絕對不會變成模糊空話
+  const [fTwse, fTpex, fStreak] = r.f_s ||;
+  const [fOi, fOiChg] = r.f_o ||;
+  const [tTwse, tTpex, tStreak] = r.t_s ||;
+  const [tOi, tOiChg] = r.t_o ||;
+  const [mBal, mChg1d, mChgBand, mMaint] = r.m ||;
+  const e935 = r.etf_935 || [];
+  const e981a = r.etf_981a || [];
+  const [z15Avg, bondZ15, tsmcCode] = r.macro_4d ||;
+
+  const hardDataPromptAnchor = `
+【強制引用硬數據基準（${dateStr}，嚴禁省略數字或改用模糊形容詞）】
+- 加權指數收盤：${r.c} 點 ｜ 120日宏觀位階百分位：${r.r}%
+- 外資動向：上市 ${fTwse >= 0 ? "+" : ""}${fTwse}億 / 上櫃 ${fTpex >= 0 ? "+" : ""}${fTpex}億（連買賣 ${fStreak} 日）；台指期淨未平倉 ${fOi.toLocaleString()}口（單日增減 ${fOiChg >= 0 ? "+" : ""}${fOiChg.toLocaleString()}口）
+- 投信動向：上市 ${tTwse >= 0 ? "+" : ""}${tTwse}億 / 上櫃 ${tTpex >= 0 ? "+" : ""}${tTpex}億（連買賣 ${tStreak} 日）；台指期淨未平倉 ${tOi.toLocaleString()}口（單日增減 ${tOiChg >= 0 ? "+" : ""}${tOiChg.toLocaleString()}口）
+- 大盤融資：餘額 ${mBal.toLocaleString()}億 / 單日 ${mChg1d >= 0 ? "+" : ""}${mChg1d}億 / 波段 ${mChgBand >= 0 ? "+" : ""}${mChgBand}億 / 融資維持率 ${mMaint}%
+- 00935 波段偵測：${(TURN_TEXT[String(e935[3])] || TURN_TEXT["0"]).label}（波段漲幅 ${e935[1] || 0}% / 高點回撤 ${e935[2] || 0}%）
+- 00981A 波段偵測：${(TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"]).label}（波段漲幅 ${e981a[1] || 0}% / 高點回撤 ${e981a[2] || 0}%）
+- 四維度共振：四檔主動基金平均15日Z=${z15Avg >= 0 ? "+" : ""}${z15Avg} ｜ 股債資金流Z=${bondZ15 >= 0 ? "+" : ""}${bondZ15} ｜ 台積電狀態=${TSMC_TEXT[String(tsmcCode)] || "震盪"}
+  `.trim();
+
+  try {
+    // 3. 呼叫您原本【AI回看】的生成與寫入函式
+    // 請將下方這行替換為您 index.html 原本【AI回看】按鈕觸發的函式（並把 dateStr 與 hardDataPromptAnchor 傳入）
+    if (typeof executeExistingAiBacktest === "function") {
+      const generatedStruct = await executeExistingAiBacktest(dateStr, hardDataPromptAnchor, r);
+      if (generatedStruct) {
+        aiHistoryMap.set(dateStr, generatedStruct);
+        renderAiConsolePanel(dateStr);
+        return;
+      }
+    } else {
+      console.warn("尚未對接原本的 AI 生成函式，已準備好硬數據錨點：", hardDataPromptAnchor);
+      alert("已抓取該日真實硬數據（詳見 Console），請對接您原本【AI回看】的 Gemini API 呼叫函式！");
+    }
+  } catch (err) {
+    console.error("發動該日評論失敗:", err);
+    alert(`生成失敗：${err.message || err}`);
+  }
+
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = "⚡ 發動該日評論並寫入（重試）";
+  }
+}
+
+
+  
+// ==========================================
+// 3. 綁定下方四個圖區的滑鼠十字線移動事件
+// ==========================================
+function bindFourChartsSync(chartInstancesArray) {
+  // chartInstancesArray 為您的四個 LightweightCharts 實例陣列：[chart1, chart2, chart3, chart4]
+  chartInstancesArray.forEach((chart) => {
+    if (!chart) return;
+    chart.subscribeCrosshairMove((param) => {
+      if (!param || !param.time) return;
+
+      // 統一格式化日期為 YYYY-MM-DD（相容字串或 {year, month, day} 物件）
+      let dateStr = "";
+      if (typeof param.time === "string") {
+        dateStr = param.time.slice(0, 10);
+      } else if (typeof param.time === "object" && param.time.year) {
+        const y = param.time.year;
+        const m = String(param.time.month).padStart(2, "0");
+        const d = String(param.time.day).padStart(2, "0");
+        dateStr = `${y}-${m}-${d}`;
+      }
+
+      if (dateStr) {
+        onChartDateHover(dateStr);
+      }
+    });
+  });
+}
+
+  
+
+
+  
 async function boot() {
   if (typeof LightweightCharts === 'undefined') {
     showError('❌ 無法載入圖表繪製庫 <code>lightweight-charts.js</code>，請確認網路連線或同資料夾下是否有該檔案。');
