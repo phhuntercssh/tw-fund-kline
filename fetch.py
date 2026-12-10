@@ -564,16 +564,12 @@ def update_all_chips_daily(
       if twii_map
       else load_existing_data().get("benchmarks", {}).get("加權指數", {})
   )
-
+  # 鎖定近 320 個真實交易日
   target_trading_dates = sorted(
       d for d in twii_dict.keys() if d >= "2025-05-01"
   )[-320:]
-  batch_days = sorted(missing_official_days, reverse=True)[
-      :320
-  ]  # 一次把近 320 個交易日全補滿
-    
 
-  # 1. 檢查哪些交易日的「上市外資買賣超」或「上市融資餘額」還是 0，逐日向官方 API 補齊
+  # 1. 先定義並找出缺少官方現貨/融資數據的交易日
   missing_official_days = [
       d
       for d in target_trading_dates
@@ -584,9 +580,9 @@ def update_all_chips_daily(
       )
   ]
 
+  # 2. 再執行批次補齊
   if missing_official_days:
-    # 優先從最新日期往回補，每次最多補 60 個交易日（約 25 秒內完成，避免 GitHub Action 超時）
-    batch_days = sorted(missing_official_days, reverse=True)[:60]
+    batch_days = sorted(missing_official_days, reverse=True)[:320]
     print(
         f"  -> 發現 {len(missing_official_days)} 個交易日缺少官方現貨/融資數據，本輪補齊"
         f" {len(batch_days)} 日...",
@@ -596,7 +592,7 @@ def update_all_chips_daily(
       official_data = fetch_twse_tpex_single_day(session, d_iso)
       if official_data:
         chips_daily.setdefault(d_iso, {}).update(official_data)
-      time.sleep(0.35)  # 禮貌性間隔，避免被證交所擋 IP
+      time.sleep(0.35)
 
   # 2. 台指期(TX) 三大法人淨未平倉口數 (沿用原本已成功運作的 FinMind 邏輯)
   query_start = (
