@@ -3300,25 +3300,25 @@ function renderHardMetricsInstant(dateStr) {
   // 1. 大盤與 120日宏觀位階
   setHtml("raw-index-rank", `${r.c.toLocaleString()} 點 ｜ 位階 <b>${r.r}%</b>`);
 
-  // 2. 外資與投信現貨 / 期貨增減
-  const [fTwse, fTpex, fStreak] = r.f_s ||;
-  const [fOi, fOiChg] = r.f_o ||;
+  // 2. 外資與投信現貨 / 期貨增減（補回預設空陣列 []）
+  const [fTwse = 0, fTpex = 0, fStreak = 0] = r.f_s || [];
+  const [fOi = 0, fOiChg = 0] = r.f_o || [];
   setHtml("raw-foreign", `上市 ${fmtNum(fTwse, "億")} / 上櫃 ${fmtNum(fTpex, "億")} (連${fStreak}日) ｜ 期貨 ${fmtNum(fOi, "口", true)} (${fmtNum(fOiChg, "", true)})`);
 
-  const [tTwse, tTpex, tStreak] = r.t_s ||;
-  const [tOi, tOiChg] = r.t_o ||;
+  const [tTwse = 0, tTpex = 0, tStreak = 0] = r.t_s || [];
+  const [tOi = 0, tOiChg = 0] = r.t_o || [];
   setHtml("raw-trust", `上市 ${fmtNum(tTwse, "億")} / 上櫃 ${fmtNum(tTpex, "億")} (連${tStreak}日) ｜ 期貨 ${fmtNum(tOi, "口", true)} (${fmtNum(tOiChg, "", true)})`);
 
   // 3. 大盤融資與維持率
-  const [mBal, mChg1d, mChgBand, mMaint] = r.m ||;
+  const [mBal = 0, mChg1d = 0, mChgBand = 0, mMaint = 160] = r.m || [];
   setHtml("raw-margin", `餘額 ${mBal.toLocaleString()}億 (${fmtNum(mChg1d, "億")}) ｜ 波段 ${fmtNum(mChgBand, "億")} ｜ 維持率 <b>${mMaint}%</b>`);
 
   // 4. 00935 / 00981A 五階段轉折燈號 & 四維度共振
-  const e935 = r.etf_935 ||;
-  const e981a = r.etf_981a ||;
+  const e935 = r.etf_935 || [];
+  const e981a = r.etf_981a || [];
   const t935 = TURN_TEXT[String(e935[3])] || TURN_TEXT["0"];
   const t981a = TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"];
-  const [z15Avg, bondZ15, tsmcCode] = r.macro_4d ||;
+  const [z15Avg = 0, bondZ15 = 0, tsmcCode = 0] = r.macro_4d || [];
 
   setHtml("raw-swing-signals", `
     <div>00935 (${e935[0]}元 | 回撤${e935[2]}%)：<b style="color:${t935.color}">${t935.label}</b></div>
@@ -3394,14 +3394,14 @@ async function triggerAiReviewAndSave(dateStr) {
   }
 
   // 2. 將純數字組裝成「強制引用硬數據字串」，餵給 AI 時絕對不會變成模糊空話
-  const [fTwse, fTpex, fStreak] = r.f_s ||;
-  const [fOi, fOiChg] = r.f_o ||;
-  const [tTwse, tTpex, tStreak] = r.t_s ||;
-  const [tOi, tOiChg] = r.t_o ||;
-  const [mBal, mChg1d, mChgBand, mMaint] = r.m ||;
+  const [fTwse = 0, fTpex = 0, fStreak = 0] = r.f_s || [];
+  const [fOi = 0, fOiChg = 0] = r.f_o || [];
+  const [tTwse = 0, tTpex = 0, tStreak = 0] = r.t_s || [];
+  const [tOi = 0, tOiChg = 0] = r.t_o || [];
+  const [mBal = 0, mChg1d = 0, mChgBand = 0, mMaint = 160] = r.m || [];
   const e935 = r.etf_935 || [];
   const e981a = r.etf_981a || [];
-  const [z15Avg, bondZ15, tsmcCode] = r.macro_4d ||;
+  const [z15Avg = 0, bondZ15 = 0, tsmcCode = 0] = r.macro_4d || [];
 
   const hardDataPromptAnchor = `
 【強制引用硬數據基準（${dateStr}，嚴禁省略數字或改用模糊形容詞）】
