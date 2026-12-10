@@ -3527,7 +3527,14 @@ function bindFourChartsSync(chartInstancesArray) {
 
   
 
-
+window.showError = window.showError || function(msg) {
+  console.error("⚠️ 系統啟動錯誤:", msg);
+  const statusBox = document.getElementById("hist-status-box") || document.getElementById("ai-review-content");
+  if (statusBox) {
+    statusBox.style.display = "block";
+    statusBox.innerHTML = `<div style="color:#ff5252; padding:12px; border:1px solid #ff5252; border-radius:6px;">⚠️ 載入異常：${msg}</div>`;
+  }
+};
   
 async function boot() {
   if (typeof LightweightCharts === 'undefined') {
