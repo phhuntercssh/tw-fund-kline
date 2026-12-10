@@ -1375,9 +1375,9 @@ def main():
   )
   save_progress(merged_all, benchmarks_out, chips_daily)
 
-  # 5. 產出極速純數字快取 market_raw.json（含 00935 & 00981A 零延遲波段轉折燈號）
+  # 5. 產出極速純數字快取 market_raw.json
   export_market_raw_json(
-      benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
+      merged_all, benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
   )
 
   # 6. 產出多尺度 Z-Score、籌碼快照、AI 結構化報告並同步累積至 ai_history.json
