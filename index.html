@@ -3382,16 +3382,20 @@ async function triggerAiReviewAndSave(dateStr) {
     btn.innerHTML = "⏳ 正在讀取該日真實籌碼並呼叫 AI...";
   }
 
-  // 1. 從記憶體取出該日 100% 真實純數字（徹底解決以前回測沒數字的問題！）
-  const r = rawMarketMap.get(dateStr);
-  if (!r) {
-    alert(`找不到 ${dateStr} 的 market_raw.json 數據，請確認該日期是否在近 300 個交易日內。`);
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = "⚡ 發動該日評論並寫入";
+  // 同步更新【AI回看】的日期輸入框，並直接傳入 dateStr 觸發原有的生成與存檔流程
+  const dateInput = document.getElementById('hist-target-date');
+  if (dateInput) dateInput.value = dateStr;
+
+  if (typeof window.runHistoricalDayAI === "function") {
+    await window.runHistoricalDayAI(dateStr);
+    // 生成完成後，若畫面還停留在同一天，自動刷新控制台面板
+    if (currentHoverDate === dateStr) {
+      renderAiConsolePanel(dateStr);
     }
-    return;
+  } else {
+    alert("找不到 window.runHistoricalDayAI 函式！");
   }
+}
 
   // 2. 將純數字組裝成「強制引用硬數據字串」，餵給 AI 時絕對不會變成模糊空話
   const [fTwse = 0, fTpex = 0, fStreak = 0] = r.f_s || [];
