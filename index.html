@@ -3439,18 +3439,26 @@ async function triggerAiReviewAndSave(dateStr) {
     btn.innerHTML = "⏳ 正在讀取該日真實籌碼並呼叫 AI...";
   }
 
-  // 同步更新【AI回看】的日期輸入框，並直接傳入 dateStr 觸發原有的生成與存檔流程
+  // 同步更新【AI回看】的日期輸入框
   const dateInput = document.getElementById('hist-target-date');
   if (dateInput) dateInput.value = dateStr;
 
   if (typeof window.runHistoricalDayAI === "function") {
-    await window.runHistoricalDayAI(dateStr);
-    // 生成完成後，若畫面還停留在同一天，自動刷新控制台面板
-    if (currentHoverDate === dateStr) {
-      renderAiConsolePanel(dateStr);
+    try {
+      await window.runHistoricalDayAI(dateStr);
+      // 生成並寫入完成後，若游標仍停留在同一天，立刻刷新控制台顯示 AI 評論
+      if (currentHoverDate === dateStr) {
+        renderAiConsolePanel(dateStr);
+      }
+    } catch (err) {
+      console.error("發動該日評論失敗:", err);
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = "⚡ 發動該日評論並寫入（重試）";
+      }
     }
   } else {
-    alert("找不到 window.runHistoricalDayAI 函式！");
+    alert("找不到 window.runHistoricalDayAI 函式，請確認該函式已載入！");
   }
 }
 
