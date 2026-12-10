@@ -493,12 +493,24 @@ def save_progress(merged_all, benchmarks_data, chips_daily=None):
 def update_all_chips_daily(
     session, existing_chips=None, twii_map=None, start_date="2023-01-01"
 ):
-  """
-    抓取歷史與最新每日：
-    1. 上市(TAIEX) & 上櫃(TPEx) 外資/投信/自營商現貨買賣超 (億元)
-    2. 上市(TAIEX) & 上櫃(TPEx) 融資餘額 (億元)、單日增減 (億元) 與大盤融資維持率 (%)
-    3. 台指期(TX) 外資/投信/自營商 淨未平倉口數與單日增減 (口)
-    """
+"""
+    recent_check_dates = sorted(chips_daily.keys())[-120:]
+    zero_spot_days = sum(1 for d in recent_check_dates if chips_daily[d].get("上市_外資買賣超_億", 0) == 0)
+    zero_margin_days = sum(1 for d in recent_check_dates if chips_daily[d].get("上市融資餘額_億", 0) == 0)
+
+    has_full_hist = (
+        len(recent_check_dates) >= 100
+        and zero_spot_days < 10
+        and zero_margin_days < 10
+        and any("台指期_外資淨未平倉_口" in chips_daily[d] for d in recent_check_dates[-5:])
+    )
+    if has_full_hist:
+        latest_c = max(chips_daily.keys())
+        query_start = (datetime.date.fromisoformat(latest_c) - datetime.timedelta(days=15)).strftime("%Y-%m-%d")
+    else:
+        # 縮短回補起點至 2024-06-01，避免一次拉太多年觸發 FinMind 免費版超時
+        query_start = "2024-06-01"
+"""
   chips_daily = dict(existing_chips) if existing_chips else {}
   fm_token = os.environ.get("FINMIND_TOKEN", "").strip()
   headers = {
@@ -773,24 +785,21 @@ def update_all_chips_daily(
 # 程式框 5 / 6：零延遲波段轉折判斷引擎與極速純數字檔 market_raw.json
 # ==========================================
 def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
-  """
-    不需等待 AI，依據資產 Beta 特性即時計算每日波段位置與轉折訊號：
-    回傳陣列格式：[收盤價, 自波段低點漲幅%, 自波段高點回撤%, 轉折代碼(1買/-1賣/-2系統風險/0行進), 狀態文字]
-    """
+  """回傳純數字陣列：[收盤價, 波段漲幅%, 高點回撤%, 轉折代碼(1買/-1賣/-2系統風險/0行進)]"""
   profiles = {
       "00935": {
-          "rally_warn": 0.25,  # 常見波段漲幅下緣 25%
-          "rally_max": 0.35,  # 常見波段漲幅上緣 35% (過熱警戒)
-          "pb_min": -0.10,  # 一般技術性回測 10%
-          "pb_max": -0.18,  # 一般技術性回測 18% (理想低接區)
-          "mdd_warn": -0.25,  # 超過 25% 轉為系統性大回檔警戒
+          "rally_warn": 0.25,
+          "rally_max": 0.35,
+          "pb_min": -0.10,
+          "pb_max": -0.18,
+          "mdd_warn": -0.25,
       },
       "00981A": {
-          "rally_warn": 0.30,  # 常見波段漲幅下緣 30%
-          "rally_max": 0.45,  # 常見波段漲幅上緣 45% (過熱警戒)
-          "pb_min": -0.15,  # 一般技術性回測 15%
-          "pb_max": -0.25,  # 一般技術性回測 25% (理想低接區)
-          "mdd_warn": -0.30,  # 超過 30% 轉為系統性大回檔警戒
+          "rally_warn": 0.30,
+          "rally_max": 0.45,
+          "pb_min": -0.15,
+          "pb_max": -0.25,
+          "mdd_warn": -0.30,
       },
   }
   cfg = profiles.get(target_type, profiles["00981A"])
@@ -802,7 +811,6 @@ def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
   signals = {}
 
   for i, d in enumerate(dates):
-    # 取近 90 個交易日作為波段高低點基準，近 60 日作為季線支撐基準
     win_90 = closes[max(0, i - 89) : i + 1]
     win_60 = closes[max(0, i - 59) : i + 1]
     s_high, s_low = max(win_90), min(win_90)
@@ -814,25 +822,21 @@ def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
     r120 = rank_120d_map.get(d, 50.0)
     above_ma60 = cur >= ma60
 
-    code, status = 0, "趨勢行進中"
-    # 1. 系統性大回檔警報 (煞車急、破季線且回撤超標)
+    code = 0
     if dd <= cfg["mdd_warn"] or (dd < cfg["pb_max"] and not above_ma60):
-      code, status = -2, "🚨 系統性大回檔警戒"
-    # 2. 多頭中的正常技術性回測 (黃金右腳低接區)
+      code = -2
     elif cfg["pb_max"] <= dd <= cfg["pb_min"] and above_ma60:
-      code, status = 1, "🟢 技術性回測買點(守季線)"
-    # 3. 波段漲幅滿足區 (高檔乖離過大)
+      code = 1
     elif rally >= cfg["rally_max"] or (
         rally >= cfg["rally_warn"] and r120 >= 80.0
     ):
-      code, status = -1, "🔴 波段漲幅滿足/過熱警戒"
+      code = -1
 
     signals[d] = [
         round(cur, 2),
         round(rally * 100, 1),
         round(dd * 100, 1),
         code,
-        status,
     ]
   return signals
 
