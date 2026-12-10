@@ -437,13 +437,13 @@ let aiHistoryMap = new Map();
 let currentHoverDate = null;
 let aiRenderTimer = null;
 
-// 網頁啟動時並行載入兩份分離檔案（加入時間戳避免瀏覽器快取舊檔）
+// 1. 初始化時直接呼叫您現有的 loadAiHistoryStore()（同時包含 ai_history.json + commentary.json + localStorage）
 async function initQuantDataEngine() {
   const ts = Date.now();
   try {
-    const [rawRes, aiRes] = await Promise.all([
+    const [rawRes, mergedAiObj] = await Promise.all([
       fetch(`market_raw.json?t=${ts}`).catch(() => null),
-      fetch(`ai_history.json?t=${ts}`).catch(() => null)
+      typeof window.loadAiHistoryStore === 'function' ? window.loadAiHistoryStore() : {}
     ]);
 
     if (rawRes && rawRes.ok) {
@@ -452,17 +452,7 @@ async function initQuantDataEngine() {
       console.log(`✅ 已載入 market_raw.json (${rawMarketMap.size} 交易日)`);
     }
 
-    // 合併伺服器端 ai_history.json 與本機 localStorage 寫入的 ai_strategy_history_v1
-    const mergedAiObj = {};
-    if (aiRes && aiRes.ok) {
-      Object.assign(mergedAiObj, await aiRes.json());
-    }
-    try {
-      const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
-      Object.assign(mergedAiObj, localHist);
-    } catch (e) {}
-
-    aiHistoryMap = new Map(Object.entries(mergedAiObj));
+    aiHistoryMap = new Map(Object.entries(mergedAiObj || {}));
     console.log(`✅ 已載入合併後 AI 歷史評論共 ${aiHistoryMap.size} 筆`);
 
     // 預設渲染最新一個交易日
@@ -3386,46 +3376,43 @@ function renderHardMetricsInstant(dateStr) {
   `);
 }
 
-// 軌道 B：渲染 AI 6 大模組評論，若無資料則顯示「⚡ 發動該日評論並寫入」按鈕
+// 2. 滑鼠移動到日期時，直接連動您原本的 AI量化控制台面板！
 function renderAiConsolePanel(dateStr) {
-  const aiContainer = document.getElementById("ai-review-content");
-  if (!aiContainer) return;
-
   const aiRecord = aiHistoryMap.get(dateStr);
 
+  // 尋找您原本控制台的容器（優先找 ai-review-content，若無則找 hist-status-box 或控制台主容器）
+  const statusBox = document.getElementById("hist-status-box");
+  const aiContainer = document.getElementById("ai-review-content") || statusBox;
+
   if (aiRecord && aiRecord["1_chips"]) {
-    // 已有該日評論：直接呼叫您原本的 AI 控制台渲染函式（例如 renderStructuredCommentary）
-    if (typeof renderStructuredCommentary === "function") {
-      renderStructuredCommentary(aiRecord, dateStr);
-    } else {
-      // 備用渲染模板
-      const c1 = aiRecord["1_chips"] || {};
-      const c2 = aiRecord["2_zscore"] || {};
+    // 【有該日紀錄】：直接呼叫您原本的 applyHistoryDayToView(dateStr)，把完整 6 大模組渲染到控制台！
+    if (typeof window.applyHistoryDayToView === "function") {
+      window.applyHistoryDayToView(dateStr);
+    } else if (typeof applyHistoryDayToView === "function") {
+      applyHistoryDayToView(dateStr);
+    }
+    if (statusBox) {
+      statusBox.style.display = "block";
+      statusBox.innerHTML = `<span style="color:#00e5ff;">📅 <b>${dateStr}</b> ｜ 已載入該日 AI 量化控制台紀錄</span>`;
+    }
+  } else {
+    // 【無該日紀錄】：在控制台顯示「⚡ 發動該日評論並寫入」按鈕（和【AI回看】完全相同功能）
+    if (aiContainer) {
+      aiContainer.style.display = "block";
       aiContainer.innerHTML = `
-        <div class="ai-loaded-card">
-          <div style="font-weight:bold; color:#38bdf8; margin-bottom:6px;">📅 ${dateStr} AI 量化策略紀錄（${c2.status || "已存檔"}）</div>
-          <p style="margin:4px 0;"><b>籌碼總結：</b>${c1.summary || ""}</p>
-          <p style="margin:4px 0;"><b>外資動向：</b>${c1.foreign_oi || ""}</p>
-          <p style="margin:4px 0;"><b>投信動向：</b>${c1.trust_oi || ""}</p>
-          <p style="margin:4px 0;"><b>融資水位：</b>${c1.margin || ""}</p>
-          <p style="margin:4px 0;"><b>多尺度判讀：</b>${c2.summary || ""}</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; border:1px dashed #485c7b; border-radius:8px; background:rgba(19, 23, 34, 0.85);">
+          <div style="color:#cfd8dc; font-size:13px;">
+            📅 <b style="color:#00e5ff;">${dateStr}</b> 尚未寫入 AI 量化評論（已讀取該日真實籌碼與轉折指標）
+          </div>
+          <button id="btn-trigger-ai-${dateStr}"
+                  type="button"
+                  onclick="triggerAiReviewAndSave('${dateStr}')"
+                  style="background:linear-gradient(135deg,#2563eb,#0284c7); color:#fff; border:none; padding:7px 16px; border-radius:6px; font-size:13px; font-weight:bold; cursor:pointer; box-shadow:0 2px 8px rgba(2,132,199,0.4);">
+            ⚡ 發動該日評論並寫入
+          </button>
         </div>
       `;
     }
-  } else {
-    // 無該日評論：顯示與【AI回看】相同的發動並寫入按鈕
-    aiContainer.innerHTML = `
-      <div class="ai-empty-prompt" style="text-align:center; padding:18px; border:1px dashed #475569; border-radius:8px; background:rgba(15,23,42,0.5);">
-        <div style="color:#94a3b8; font-size:13px; margin-bottom:10px;">
-          📅 <b>${dateStr}</b> 尚無寫入 AI 量化評論（上方已即時載入該日真實籌碼與轉折燈號）
-        </div>
-        <button id="btn-trigger-ai-${dateStr}"
-                onclick="triggerAiReviewAndSave('${dateStr}')"
-                style="background:linear-gradient(135deg,#2563eb,#0284c7); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:bold; cursor:pointer; box-shadow:0 2px 8px rgba(2,132,199,0.4);">
-          ⚡ 發動該日評論並寫入
-        </button>
-      </div>
-    `;
   }
 }
 
