@@ -442,7 +442,7 @@ async function initQuantDataEngine() {
   const ts = Date.now();
   try {
     const [rawRes, aiRes] = await Promise.all([
-      fetch(`market_raw.json?t=${ts}`),
+      fetch(`market_raw.json?t=${ts}`).catch(() => null),
       fetch(`ai_history.json?t=${ts}`).catch(() => null)
     ]);
 
@@ -452,11 +452,18 @@ async function initQuantDataEngine() {
       console.log(`✅ 已載入 market_raw.json (${rawMarketMap.size} 交易日)`);
     }
 
+    // 合併伺服器端 ai_history.json 與本機 localStorage 寫入的 ai_strategy_history_v1
+    const mergedAiObj = {};
     if (aiRes && aiRes.ok) {
-      const aiJson = await aiRes.json();
-      aiHistoryMap = new Map(Object.entries(aiJson));
-      console.log(`✅ 已載入 ai_history.json (${aiHistoryMap.size} 筆歷史評論)`);
+      Object.assign(mergedAiObj, await aiRes.json());
     }
+    try {
+      const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
+      Object.assign(mergedAiObj, localHist);
+    } catch (e) {}
+
+    aiHistoryMap = new Map(Object.entries(mergedAiObj));
+    console.log(`✅ 已載入合併後 AI 歷史評論共 ${aiHistoryMap.size} 筆`);
 
     // 預設渲染最新一個交易日
     const allDates = Array.from(rawMarketMap.keys()).sort();
@@ -467,7 +474,6 @@ async function initQuantDataEngine() {
     console.error("初始化量化快取失敗:", err);
   }
 }
-
 
   
 
@@ -880,22 +886,29 @@ async function initQuantDataEngine() {
 
 
       // 4. 指定歷史某一日發動 AI 評論（嚴格防未來函數：絕不讀取 > targetDate 資料）
-      window.runHistoricalDayAI = async function() {
-        const targetDate = document.getElementById('hist-target-date')?.value;
+      window.runHistoricalDayAI = async function(overrideDate = null) {
+        const targetDate = (typeof overrideDate === 'string' && overrideDate)
+          ? overrideDate
+          : document.getElementById('hist-target-date')?.value;
+
         if (!targetDate) { alert('請先選擇要發動評論的歷史交易日！'); return; }
         const userApiKey = localStorage.getItem('user_gemini_api_key');
         if (!userApiKey) { alert('請先在「⚡即時推演」設定本機 API Key！'); return; }
 
         const statusBox = document.getElementById('hist-status-box');
         const btn = document.getElementById('btn-run-hist-ai');
-        statusBox.style.display = 'block';
-        statusBox.innerHTML = `⏳ 正在嚴格截取 <b>${targetDate}</b> 及之前之歷史數據（不偷看未來資料）並生成 AI 評論...`;
-        btn.disabled = true;
+        if (statusBox) {
+          statusBox.style.display = 'block';
+          statusBox.innerHTML = `⏳ 正在嚴格截取 <b>${targetDate}</b> 及之前之歷史數據（不偷看未來資料）並生成 AI 評論...`;
+        }
+        if (btn) btn.disabled = true;
 
         try {
           const [dataRes, histStore] = await Promise.all([
             fetch('./data.json?t=' + Date.now()).then(r => r.json()),
-            window.loadAiHistoryStore()
+            typeof window.loadAiHistoryStore === 'function'
+              ? window.loadAiHistoryStore()
+              : JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}')
           ]);
 
           const sliceByDate = (obj) => {
@@ -940,6 +953,31 @@ async function initQuantDataEngine() {
             zscore_summary: histStore[d]['2_zscore']?.summary
           }));
 
+          // [關鍵升級] 直接從 rawMarketMap 提取該日 100% 真實硬數據錨點
+          const rawDay = rawMarketMap.get(targetDate);
+          let hardAnchorStr = "";
+          if (rawDay) {
+            const [fTwse = 0, fTpex = 0, fStreak = 0] = rawDay.f_s || [];
+            const [fOi = 0, fOiChg = 0] = rawDay.f_o || [];
+            const [tTwse = 0, tTpex = 0, tStreak = 0] = rawDay.t_s || [];
+            const [tOi = 0, tOiChg = 0] = rawDay.t_o || [];
+            const [mBal = 0, mChg1d = 0, mChgBand = 0, mMaint = 160] = rawDay.m || [];
+            const e935 = rawDay.etf_935 || [];
+            const e981a = rawDay.etf_981a || [];
+            const [z15Avg = 0, bondZ15 = 0, tsmcCode = 0] = rawDay.macro_4d || [];
+
+            hardAnchorStr = `
+【強制引用硬數據基準（${targetDate}，1_chips 欄位必須完整带出以下具體金額與口數，嚴禁使用無數字的模糊形容詞）】
+- 加權指數收盤：${rawDay.c} 點 ｜ 120日宏觀位階百分位：${rawDay.r}%
+- 外資動向：上市 ${fTwse >= 0 ? "+" : ""}${fTwse}億 / 上櫃 ${fTpex >= 0 ? "+" : ""}${fTpex}億（連買賣 ${fStreak} 日）；台指期淨未平倉 ${fOi.toLocaleString()}口（單日增減 ${fOiChg >= 0 ? "+" : ""}${fOiChg.toLocaleString()}口）
+- 投信動向：上市 ${tTwse >= 0 ? "+" : ""}${tTwse}億 / 上櫃 ${tTpex >= 0 ? "+" : ""}${tTpex}億（連買賣 ${tStreak} 日）；台指期淨未平倉 ${tOi.toLocaleString()}口（單日增減 ${tOiChg >= 0 ? "+" : ""}${tOiChg.toLocaleString()}口）
+- 大盤融資：餘額 ${mBal.toLocaleString()}億 / 單日 ${mChg1d >= 0 ? "+" : ""}${mChg1d}億 / 波段 ${mChgBand >= 0 ? "+" : ""}${mChgBand}億 / 融資維持率 ${mMaint}%
+- 00935 波段偵測：${(TURN_TEXT[String(e935[3])] || TURN_TEXT["0"]).label}（波段漲幅 ${e935[1] || 0}% / 高點回撤 ${e935[2] || 0}%）
+- 00981A 波段偵測：${(TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"]).label}（波段漲幅 ${e981a[1] || 0}% / 高點回撤 ${e981a[2] || 0}%）
+- 四維度共振：四檔主動基金平均15日Z=${z15Avg >= 0 ? "+" : ""}${z15Avg} ｜ 股債資金流Z=${bondZ15 >= 0 ? "+" : ""}${bondZ15} ｜ 台積電狀態=${TSMC_TEXT[String(tsmcCode)] || "震盪"}
+`;
+          }
+
           const pitPayload = {
             "評估基準日": targetDate,
             "當日收盤價": {
@@ -955,21 +993,22 @@ async function initQuantDataEngine() {
               "主動基金_vs_00935_15日Z": calcZ(ratioFund_935, 15),
               "主動基金_vs_00935_40日Z": calcZ(ratioFund_935, 40)
             },
-            "當日上市櫃籌碼與融資水位": chipsSlice[targetDate] || "無當日籌碼明細",
+            "當日上市櫃籌碼與融資水位": chipsSlice[targetDate] || "請直接引用上方強制引用硬數據基準",
             "前3個交易日AI評論紀錄": pastReviewsContext
           };
 
           const prompt = `你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
-請根據以下【基準日 ${targetDate} 當下已知數據】與【前 3 個交易日 AI 評論】，給出該日收盤後的完整量化決策報告（整體約 600～900 字內）。
+${hardAnchorStr}
+請根據上述【強制引用硬數據基準】、【基準日 ${targetDate} 當下已知數據】與【前 3 個交易日 AI 評論】，給出該日收盤後的完整量化決策報告（整體約 600～900 字內）。
 嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown \`\`\`json 標記或額外文字），必須嚴格依照以下巢狀鍵值結構輸出（3_scenarios 必須是陣列、5_execution 必須是物件、6_advice 必須是字串陣列）：
 {
   "1_chips": {
-    "summary": "結合當日收盤、上市櫃外資投信買賣超與融資水位的籌碼解讀（約80字）",
-    "foreign_oi": "上市櫃外資買賣超與台指期未平倉動向",
-    "trust_oi": "上市櫃投信買賣超與護盤動向",
-    "margin": "大盤融資餘額水位與單日增減風險提示",
-    "rank_120d": "120日宏觀位階百分位評估"
+    "summary": "結合當日收盤、上市櫃外資投信買賣超、波段轉折燈號與融資水位的籌碼解讀（約80字）",
+    "foreign_oi": "必須含具體數字：外資上市±XX億/上櫃±XX億；台指期淨未平倉±XX,XXX口（單日±X,XXX口）",
+    "trust_oi": "必須含具體數字：投信上市±XX億/上櫃±XX億；台指期淨未平倉±XX,XXX口（單日±X,XXX口）",
+    "margin": "必須含具體數字：大盤融資餘額X,XXX億 / 單日±XX億 / 波段±XX億 / 融資維持率 XXX.X%",
+    "rank_120d": "必須含具體數字：XX.X% + 位階區間描述"
   },
   "2_zscore": {
     "summary": "詳細解讀 00935÷00865B 與 主動基金÷00935 的 15日/40日/60日 Z-Score 意義（約100字）",
@@ -1011,9 +1050,8 @@ async function initQuantDataEngine() {
 【基準日 ${targetDate} 當下已知量化數據】
 ${JSON.stringify(pitPayload)}`;
 
-
           const apiHost = "https://generativelanguage." + "googleapis.com";
-          const modelsToTry = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
+          const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"];
           let apiJson = null;
           let lastErr = "API 呼叫失敗";
 
@@ -1037,25 +1075,39 @@ ${JSON.stringify(pitPayload)}`;
             .trim();
 
           const rawParsed = JSON.parse(raw);
-          const parsedStruct = window.normalizeAiStruct(rawParsed, targetDate);
-          parsedStruct['2_zscore'].z15_avg = z15 ?? 0;
-          parsedStruct['2_zscore'].z40_avg = z40 ?? 0;
-          parsedStruct['2_zscore'].z60_avg = z60 ?? 0;
+          const parsedStruct = typeof window.normalizeAiStruct === 'function'
+            ? window.normalizeAiStruct(rawParsed, targetDate)
+            : rawParsed;
 
-          // 寫入本機持久化儲存
+          if (parsedStruct['2_zscore']) {
+            parsedStruct['2_zscore'].z15_avg = z15 ?? 0;
+            parsedStruct['2_zscore'].z40_avg = z40 ?? 0;
+            parsedStruct['2_zscore'].z60_avg = z60 ?? 0;
+          }
+
+          // 1. 寫入本機持久化儲存
           const localHist = JSON.parse(localStorage.getItem('ai_strategy_history_v1') || '{}');
           localHist[targetDate] = parsedStruct;
           localStorage.setItem('ai_strategy_history_v1', JSON.stringify(localHist));
-          
 
-          statusBox.innerHTML = `<span style="color:#00e676;">✅ 已完成 <b>${targetDate}</b> 無未來函數 AI 評論並寫入保存！可點擊下方「👁️ 檢視圖表」或執行區段績效回測。</span>`;
-          renderAiHistoryList();
+          // 2. 同步更新四圖區快取 Map，讓控制台不用重整網頁就能立刻顯示
+          if (typeof aiHistoryMap !== 'undefined') {
+            aiHistoryMap.set(targetDate, parsedStruct);
+          }
+
+          if (statusBox) {
+            statusBox.innerHTML = `<span style="color:#00e676;">✅ 已完成 <b>${targetDate}</b> 無未來函數 AI 評論並寫入保存！</span>`;
+          }
+          if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
         } catch (err) {
-          statusBox.innerHTML = `<span style="color:#ff5252;">⚠️ 執行失敗：${err.message}</span>`;
+          if (statusBox) {
+            statusBox.innerHTML = `<span style="color:#ff5252;">⚠️ 執行失敗：${err.message}</span>`;
+          }
+          throw err;
         } finally {
-          btn.disabled = false;
+          if (btn) btn.disabled = false;
         }
-      };
+
 
       // 5. 區段績效回測（計算 startDate ~ endDate 真實報酬率 vs 等權重基準 vs 00935）
       window.runRangeBacktestUI = async function() {
