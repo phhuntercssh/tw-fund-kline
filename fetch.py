@@ -493,24 +493,12 @@ def save_progress(merged_all, benchmarks_data, chips_daily=None):
 def update_all_chips_daily(
     session, existing_chips=None, twii_map=None, start_date="2023-01-01"
 ):
-"""
-    recent_check_dates = sorted(chips_daily.keys())[-120:]
-    zero_spot_days = sum(1 for d in recent_check_dates if chips_daily[d].get("上市_外資買賣超_億", 0) == 0)
-    zero_margin_days = sum(1 for d in recent_check_dates if chips_daily[d].get("上市融資餘額_億", 0) == 0)
-
-    has_full_hist = (
-        len(recent_check_dates) >= 100
-        and zero_spot_days < 10
-        and zero_margin_days < 10
-        and any("台指期_外資淨未平倉_口" in chips_daily[d] for d in recent_check_dates[-5:])
-    )
-    if has_full_hist:
-        latest_c = max(chips_daily.keys())
-        query_start = (datetime.date.fromisoformat(latest_c) - datetime.timedelta(days=15)).strftime("%Y-%m-%d")
-    else:
-        # 縮短回補起點至 2024-06-01，避免一次拉太多年觸發 FinMind 免費版超時
-        query_start = "2024-06-01"
-"""
+  """
+    抓取歷史與最新每日：
+    1. 上市(TAIEX) & 上櫃(TPEx) 外資/投信/自營商現貨買賣超 (億元)
+    2. 上市(TAIEX) & 上櫃(TPEx) 融資餘額 (億元)、單日增減 (億元) 與大盤融資維持率 (%)
+    3. 台指期(TX) 外資/投信/自營商 淨未平倉口數與單日增減 (口)
+    """
   chips_daily = dict(existing_chips) if existing_chips else {}
   fm_token = os.environ.get("FINMIND_TOKEN", "").strip()
   headers = {
