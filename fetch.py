@@ -508,12 +508,28 @@ def update_all_chips_daily(
   fm_url = build_url("https://api." + "finmindtrade.com", ["api", "v4", "data"])
 
   # 若已有完整歷史資料（同時含上市/上櫃融資 > 100 且含台指期欄位），才走 15 天增量更新；否則自動全量回補
-  has_full_hist = len(chips_daily) > 100 and any(
-      v.get("上市融資餘額_億", 0) > 500
-      and v.get("上櫃融資餘額_億", 0) > 100
-      and "台指期_外資淨未平倉_口" in v
-      for v in list(chips_daily.values())[-5:]
+  recent_check_dates = sorted(chips_daily.keys())[-120:]
+  zero_spot_days = sum(
+      1
+      for d in recent_check_dates
+      if chips_daily[d].get("上市_外資買賣超_億", 0) == 0
   )
+  zero_margin_days = sum(
+      1
+      for d in recent_check_dates
+      if chips_daily[d].get("上市融資餘額_億", 0) == 0
+  )
+
+  has_full_hist = (
+      len(recent_check_dates) >= 100
+      and zero_spot_days < 10
+      and zero_margin_days < 10
+      and any(
+          "台指期_外資淨未平倉_口" in chips_daily[d]
+          for d in recent_check_dates[-5:]
+      )
+  )
+
 
   if has_full_hist:
     latest_c = max(chips_daily.keys())
