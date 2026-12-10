@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-10 14:14:07 CST",
+  "updated_at": "2026-12-10 15:29:21 CST",
   "latest_market_date": "2026-12-10",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -948,15 +948,6 @@
   "chips_and_macro": {
     "spot_twse_tpex_20d": [
       {
-        "date": "2026-11-12",
-        "twse_foreign_b": 0,
-        "twse_trust_b": 0,
-        "twse_dealer_b": 0,
-        "tpex_foreign_b": 0,
-        "tpex_trust_b": 0,
-        "tpex_dealer_b": 0
-      },
-      {
         "date": "2026-11-13",
         "twse_foreign_b": 0,
         "twse_trust_b": 0,
@@ -1126,18 +1117,18 @@
         "tpex_foreign_b": 0,
         "tpex_trust_b": 0,
         "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-10",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
       }
     ],
     "futures_tx_20d": [
-      {
-        "date": "2026-11-12",
-        "foreign_net_oi": -99573,
-        "foreign_chg": 4698,
-        "trust_net_oi": 98901,
-        "trust_chg": -2969,
-        "dealer_net_oi": -187,
-        "dealer_chg": -220
-      },
       {
         "date": "2026-11-13",
         "foreign_net_oi": -100870,
@@ -1308,22 +1299,23 @@
         "trust_chg": -93,
         "dealer_net_oi": -1693,
         "dealer_chg": 97
+      },
+      {
+        "date": "2026-12-10",
+        "foreign_net_oi": -100001,
+        "foreign_chg": -2538,
+        "trust_net_oi": 99181,
+        "trust_chg": 2293,
+        "dealer_net_oi": -2287,
+        "dealer_chg": -594
       }
     ],
     "futures_60d_summary": {
       "foreign_oi_60d_max": -74081,
       "foreign_oi_60d_min": -110584,
-      "foreign_oi_60d_net_chg": -13545
+      "foreign_oi_60d_net_chg": -14934
     },
     "margin_twse_tpex_20d": [
-      {
-        "date": "2026-11-12",
-        "twse_margin_b": 0,
-        "twse_margin_diff_b": 0,
-        "tpex_margin_b": 0,
-        "tpex_margin_diff_b": 0,
-        "maint_ratio_pct": null
-      },
       {
         "date": "2026-11-13",
         "twse_margin_b": 0,
@@ -1470,6 +1462,14 @@
       },
       {
         "date": "2026-12-09",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-10",
         "twse_margin_b": 0,
         "twse_margin_diff_b": 0,
         "tpex_margin_b": 0,
