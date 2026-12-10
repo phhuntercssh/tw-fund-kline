@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>台灣主動式基金 vs 00935／00865B／台積電／大盤 量化強弱儀表板</title>
-  <script src="./lightweight-charts.js"
-          onerror="this.onerror=null;this.src='https://cloudflare.com';"></script>
+  <script src="./lightweight-charts.js" onerror="this.onerror=null;this.src='https://cloudflare.com';"></script>
+
   <style>
     * { box-sizing: border-box; }
     body {
@@ -2520,6 +2520,11 @@ function initCharts() {
   });
 
   const charts = [z20Chart, z60Chart, ratioChart, klineChart];
+  // [新增] 綁定四張圖表的滑鼠移動（CrosshairMove）事件，即時連動上方 AI 量化控制台
+  if (typeof bindFourChartsSync === 'function') {
+    bindFourChartsSync(charts);
+  }
+  
   let isSyncingRange = false;
   // 為 4 張圖表綁定點擊事件，自動填入 AI 回看日期並載入歷史評論
   charts.forEach(c => {
@@ -3535,10 +3540,20 @@ window.showError = window.showError || function(msg) {
     statusBox.innerHTML = `<div style="color:#ff5252; padding:12px; border:1px solid #ff5252; border-radius:6px;">⚠️ 載入異常：${msg}</div>`;
   }
 };
-  
+
+
 async function boot() {
+  const safeAlert = (htmlMsg) => {
+    console.error("啟動訊息:", htmlMsg);
+    const box = document.getElementById("hist-status-box") || document.getElementById("ai-review-content");
+    if (box) {
+      box.style.display = "block";
+      box.innerHTML = `<div style="color:#ff5252; padding:12px; border:1px solid #ff5252; border-radius:6px;">${htmlMsg}</div>`;
+    }
+  };
+
   if (typeof LightweightCharts === 'undefined') {
-    showError('❌ 無法載入圖表繪製庫 <code>lightweight-charts.js</code>，請確認網路連線或同資料夾下是否有該檔案。');
+    safeAlert('❌ 無法載入圖表繪製庫 <code>lightweight-charts.js</code>，請確認網路連線或 CDN 狀態。');
     return;
   }
 
@@ -3547,20 +3562,28 @@ async function boot() {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     rawData = await resp.json();
 
-    document.getElementById('updateTime').innerText =
-      `資料更新時間：${rawData.updated_at || '未知'}`;
+    const timeEl = document.getElementById('updateTime');
+    if (timeEl) {
+      timeEl.innerText = `資料更新時間：${rawData.updated_at || '未知'}`;
+    }
 
     initCharts();
     selectActiveFund(activeFund);
+
+    // 同步啟動極速純數字快取與 AI 歷史評論引擎
+    if (typeof initQuantDataEngine === 'function') {
+      await initQuantDataEngine();
+    }
   } catch (err) {
-    showError(
-      `❌ 無法讀取 <code>data.json</code>（錯誤：${err.message}）。<br>` +
-      `請先在終端機執行 <b><code>python fetch.py</code></b> 產生最新資料檔，並透過本地伺服器（例如 <code>python -m http.server 8000</code>）開啟網頁。`
+    safeAlert(
+      `❌ 啟動異常（錯誤：${err.message}）。<br>` +
+      `請確認 <code>data.json</code> 與 <code>market_raw.json</code> 已正確產生。`
     );
   }
 }
 
 boot();
+  
 </script>
 </body>
 </html>
