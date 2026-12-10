@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-09 20:51:48 CST",
-  "latest_market_date": "2026-12-09",
+  "updated_at": "2026-12-10 11:37:54 CST",
+  "latest_market_date": "2026-12-10",
   "baseline_allocation": {
     "主動式基金": 25,
     "00935": 25,
@@ -873,10 +873,9 @@
       "z120_now": -1.71
     },
     "00935 ÷ 00865B": {
-      "latest_date": "2026-12-09",
-      "rank_120d_pct": 17.2,
+      "latest_date": "2026-12-10",
+      "rank_120d_pct": 20.0,
       "z15_seq": [
-        -0.92,
         -1.37,
         -1.34,
         -2.2,
@@ -905,11 +904,11 @@
         0.87,
         -0.18,
         -0.09,
-        -0.45
+        -0.45,
+        -0.21
       ],
-      "z15_now": -0.45,
+      "z15_now": -0.21,
       "z40_seq": [
-        -1.47,
         -1.99,
         -1.92,
         -2.58,
@@ -938,18 +937,546 @@
         -0.56,
         -0.98,
         -0.91,
-        -1.07
+        -1.07,
+        -0.9
       ],
-      "z40_now": -1.07,
-      "z60_now": -1.32,
-      "z120_now": -1.89
+      "z40_now": -0.9,
+      "z60_now": -1.18,
+      "z120_now": -1.74
     }
   },
   "chips_and_macro": {
-    "spot_twse_tpex_20d": [],
-    "futures_tx_20d": [],
-    "futures_60d_summary": {},
-    "margin_twse_tpex_20d": [],
+    "spot_twse_tpex_20d": [
+      {
+        "date": "2026-11-12",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-13",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-16",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-17",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-18",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-19",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-20",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-23",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-24",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-25",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-26",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-27",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-11-30",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-01",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-02",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-03",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-04",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-07",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-08",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      },
+      {
+        "date": "2026-12-09",
+        "twse_foreign_b": 0,
+        "twse_trust_b": 0,
+        "twse_dealer_b": 0,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
+      }
+    ],
+    "futures_tx_20d": [
+      {
+        "date": "2026-11-12",
+        "foreign_net_oi": -99573,
+        "foreign_chg": 4698,
+        "trust_net_oi": 98901,
+        "trust_chg": -2969,
+        "dealer_net_oi": -187,
+        "dealer_chg": -220
+      },
+      {
+        "date": "2026-11-13",
+        "foreign_net_oi": -100870,
+        "foreign_chg": -1297,
+        "trust_net_oi": 99923,
+        "trust_chg": 1022,
+        "dealer_net_oi": -2771,
+        "dealer_chg": -2584
+      },
+      {
+        "date": "2026-11-16",
+        "foreign_net_oi": -96787,
+        "foreign_chg": 4083,
+        "trust_net_oi": 92406,
+        "trust_chg": -7517,
+        "dealer_net_oi": 1159,
+        "dealer_chg": 3930
+      },
+      {
+        "date": "2026-11-17",
+        "foreign_net_oi": -97896,
+        "foreign_chg": -1109,
+        "trust_net_oi": 91226,
+        "trust_chg": -1180,
+        "dealer_net_oi": -436,
+        "dealer_chg": -1595
+      },
+      {
+        "date": "2026-11-18",
+        "foreign_net_oi": -99438,
+        "foreign_chg": -1542,
+        "trust_net_oi": 93573,
+        "trust_chg": 2347,
+        "dealer_net_oi": -1457,
+        "dealer_chg": -1021
+      },
+      {
+        "date": "2026-11-19",
+        "foreign_net_oi": -99219,
+        "foreign_chg": 219,
+        "trust_net_oi": 91791,
+        "trust_chg": -1782,
+        "dealer_net_oi": -1455,
+        "dealer_chg": 2
+      },
+      {
+        "date": "2026-11-20",
+        "foreign_net_oi": -97863,
+        "foreign_chg": 1356,
+        "trust_net_oi": 87599,
+        "trust_chg": -4192,
+        "dealer_net_oi": 282,
+        "dealer_chg": 1737
+      },
+      {
+        "date": "2026-11-23",
+        "foreign_net_oi": -103432,
+        "foreign_chg": -5569,
+        "trust_net_oi": 93565,
+        "trust_chg": 5966,
+        "dealer_net_oi": 1318,
+        "dealer_chg": 1036
+      },
+      {
+        "date": "2026-11-24",
+        "foreign_net_oi": -103182,
+        "foreign_chg": 250,
+        "trust_net_oi": 98014,
+        "trust_chg": 4449,
+        "dealer_net_oi": -233,
+        "dealer_chg": -1551
+      },
+      {
+        "date": "2026-11-25",
+        "foreign_net_oi": -105709,
+        "foreign_chg": -2527,
+        "trust_net_oi": 100918,
+        "trust_chg": 2904,
+        "dealer_net_oi": -651,
+        "dealer_chg": -418
+      },
+      {
+        "date": "2026-11-26",
+        "foreign_net_oi": -106275,
+        "foreign_chg": -566,
+        "trust_net_oi": 104920,
+        "trust_chg": 4002,
+        "dealer_net_oi": -2410,
+        "dealer_chg": -1759
+      },
+      {
+        "date": "2026-11-27",
+        "foreign_net_oi": -107503,
+        "foreign_chg": -1228,
+        "trust_net_oi": 104355,
+        "trust_chg": -565,
+        "dealer_net_oi": -3566,
+        "dealer_chg": -1156
+      },
+      {
+        "date": "2026-11-30",
+        "foreign_net_oi": -109983,
+        "foreign_chg": -2480,
+        "trust_net_oi": 106160,
+        "trust_chg": 1805,
+        "dealer_net_oi": -3947,
+        "dealer_chg": -381
+      },
+      {
+        "date": "2026-12-01",
+        "foreign_net_oi": -110584,
+        "foreign_chg": -601,
+        "trust_net_oi": 106311,
+        "trust_chg": 151,
+        "dealer_net_oi": -3889,
+        "dealer_chg": 58
+      },
+      {
+        "date": "2026-12-02",
+        "foreign_net_oi": -108075,
+        "foreign_chg": 2509,
+        "trust_net_oi": 104449,
+        "trust_chg": -1862,
+        "dealer_net_oi": -4141,
+        "dealer_chg": -252
+      },
+      {
+        "date": "2026-12-03",
+        "foreign_net_oi": -106688,
+        "foreign_chg": 1387,
+        "trust_net_oi": 105536,
+        "trust_chg": 1087,
+        "dealer_net_oi": -3980,
+        "dealer_chg": 161
+      },
+      {
+        "date": "2026-12-04",
+        "foreign_net_oi": -103586,
+        "foreign_chg": 3102,
+        "trust_net_oi": 101523,
+        "trust_chg": -4013,
+        "dealer_net_oi": -1966,
+        "dealer_chg": 2014
+      },
+      {
+        "date": "2026-12-07",
+        "foreign_net_oi": -96978,
+        "foreign_chg": 6608,
+        "trust_net_oi": 97036,
+        "trust_chg": -4487,
+        "dealer_net_oi": -1920,
+        "dealer_chg": 46
+      },
+      {
+        "date": "2026-12-08",
+        "foreign_net_oi": -97085,
+        "foreign_chg": -107,
+        "trust_net_oi": 96981,
+        "trust_chg": -55,
+        "dealer_net_oi": -1790,
+        "dealer_chg": 130
+      },
+      {
+        "date": "2026-12-09",
+        "foreign_net_oi": -97463,
+        "foreign_chg": -378,
+        "trust_net_oi": 96888,
+        "trust_chg": -93,
+        "dealer_net_oi": -1693,
+        "dealer_chg": 97
+      }
+    ],
+    "futures_60d_summary": {
+      "foreign_oi_60d_max": -74081,
+      "foreign_oi_60d_min": -110584,
+      "foreign_oi_60d_net_chg": -13545
+    },
+    "margin_twse_tpex_20d": [
+      {
+        "date": "2026-11-12",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-13",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-16",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-17",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-18",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-19",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-20",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-23",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-24",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-25",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-26",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-27",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-11-30",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-01",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-02",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-03",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-04",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-07",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-08",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      },
+      {
+        "date": "2026-12-09",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
+      }
+    ],
     "margin_60d_summary": {}
   }
 }
