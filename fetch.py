@@ -564,10 +564,14 @@ def update_all_chips_daily(
       if twii_map
       else load_existing_data().get("benchmarks", {}).get("加權指數", {})
   )
-  # 鎖定近 160 個真實交易日（確保 120日位階與近期回測 100% 有真實官方數據）
+
   target_trading_dates = sorted(
       d for d in twii_dict.keys() if d >= "2025-05-01"
-  )[-160:]
+  )[-320:]
+  batch_days = sorted(missing_official_days, reverse=True)[
+      :320
+  ]  # 一次把近 320 個交易日全補滿
+    
 
   # 1. 檢查哪些交易日的「上市外資買賣超」或「上市融資餘額」還是 0，逐日向官方 API 補齊
   missing_official_days = [
@@ -790,38 +794,64 @@ def compute_swing_signals(price_dict, rank_120d_map, target_type="00981A"):
 
 
 def export_market_raw_json(
-    benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
+    merged_all, benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
 ):
-  """
-    產出極速純數字快取 market_raw.json（體積 < 60KB，供前端四圖區 0 延遲渲染，並作為後端 AI 回看統一數字來源）
-    欄位說明：
-      c: 加權收盤 | r: 120日宏觀位階百分位(%)
-      f_s: [上市外資億, 上櫃外資億, 連買賣天數] | f_o: [外資期貨未平倉口, 單日增減口]
-      t_s: [上市投信億, 上櫃投信億, 連買賣天數] | t_o: [投信期貨未平倉口, 單日增減口]
-      d_s: [上市自營億, 上櫃自營億]             | d_o: [自營期貨未平倉口, 單日增減口]
-      m: [上市融資餘額億, 單日增減億, 近20日波段增減億, 大盤融資維持率%]
-      etf_935 / etf_981a: [收盤價, 波段漲幅%, 高點回撤%, 轉折代碼, 狀態文字]
-    """
   twii = benchmarks_out.get("加權指數", {})
+  p_2330 = benchmarks_out.get("台積電(2330)", {})
   p_935 = benchmarks_out.get("00935", {})
   p_981a = benchmarks_out.get("00981A", {})
+  p_865b = benchmarks_out.get("00865B", {})
 
   dates = sorted(twii.keys())
   if not dates:
     return
 
-  # 計算大盤每日 120 日宏觀位階百分位
+  # 1. 計算大盤每日 120 日宏觀位階百分位
   rank_120d_map = {}
   for i, d in enumerate(dates):
     win = [twii[x] for x in dates[max(0, i - 119) : i + 1]]
-    if len(win) >= 20:
-      cnt = sum(1 for v in win if v <= twii[d])
-      rank_120d_map[d] = round((cnt / len(win)) * 100, 1)
-    else:
-      rank_120d_map[d] = 50.0
+    rank_120d_map[d] = (
+        round((sum(1 for v in win if v <= twii[d]) / len(win)) * 100, 1)
+        if len(win) >= 20
+        else 50.0
+    )
 
+  # 2. 計算 00935 與 00981A 五階段轉折
   sig_935 = compute_swing_signals(p_935, rank_120d_map, "00935")
   sig_981a = compute_swing_signals(p_981a, rank_120d_map, "00981A")
+
+  # 3. 計算每日【台積電趨勢狀態】與【股債資金流向 (00935÷00865B 15日Z)】
+  tsmc_dates = sorted(p_2330.keys())
+  tsmc_state_map = {}
+  for i, d in enumerate(tsmc_dates):
+    if i >= 20:
+      ma20 = sum(p_2330[x] for x in tsmc_dates[i - 19 : i + 1]) / 20
+      prev_ma20 = sum(p_2330[x] for x in tsmc_dates[i - 22 : i - 2]) / 20
+      cur = p_2330[d]
+      tsmc_state_map[d] = (
+          1
+          if (cur >= ma20 and ma20 >= prev_ma20)
+          else (-1 if (cur < ma20 and ma20 < prev_ma20) else 0)
+      )
+
+  # 計算比率序列的 15日 Z-Score 輔助函式
+  def get_daily_z15_map(series_a, series_b):
+    cd = sorted(set(series_a.keys()) & set(series_b.keys()))
+    rats = [
+        series_a[d] / series_b[d] if series_b.get(d, 0) > 0 else 0 for d in cd
+    ]
+    z_map = {}
+    for i in range(14, len(cd)):
+      sl = rats[i - 14 : i + 1]
+      m = sum(sl) / 15.0
+      std = math.sqrt(sum((x - m) ** 2 for x in sl) / 15.0)
+      z_map[cd[i]] = round((rats[i] - m) / std, 2) if std > 1e-12 else 0.0
+    return z_map
+
+  bond_z15_map = get_daily_z15_map(p_935, p_865b)
+  fund_z15_maps = [
+      get_daily_z15_map(merged_all.get(fn, {}), p_935) for fn in FUNDS
+  ]
 
   f_streak, t_streak = 0, 0
   raw_out = {}
@@ -831,20 +861,16 @@ def export_market_raw_json(
     c = chips_daily.get(d, {})
     f_twse = round(float(c.get("上市_外資買賣超_億", 0.0)), 1)
     t_twse = round(float(c.get("上市_投信買賣超_億", 0.0)), 1)
-
-    if f_twse > 0:
-      f_streak = f_streak + 1 if f_streak > 0 else 1
-    elif f_twse < 0:
-      f_streak = f_streak - 1 if f_streak < 0 else -1
-    else:
-      f_streak = 0
-
-    if t_twse > 0:
-      t_streak = t_streak + 1 if t_streak > 0 else 1
-    elif t_twse < 0:
-      t_streak = t_streak - 1 if t_streak < 0 else -1
-    else:
-      t_streak = 0
+    f_streak = (
+        (f_streak + 1 if f_streak > 0 else 1)
+        if f_twse > 0
+        else ((f_streak - 1 if f_streak < 0 else -1) if f_twse < 0 else 0)
+    )
+    t_streak = (
+        (t_streak + 1 if t_streak > 0 else 1)
+        if t_twse > 0
+        else ((t_streak - 1 if t_streak < 0 else -1) if t_twse < 0 else 0)
+    )
 
     m_bal = round(float(c.get("上市融資餘額_億", 0.0)), 1)
     prev_20_d = dates[max(0, i - 20)]
@@ -852,6 +878,10 @@ def export_market_raw_json(
     m_band_chg = (
         round(m_bal - m_20_bal, 1) if (m_bal > 0 and m_20_bal > 0) else 0.0
     )
+
+    # 計算當日四檔主動基金平均 15日 Z-Score
+    f_z_vals = [zm[d] for zm in fund_z15_maps if d in zm]
+    avg_fund_z15 = round(sum(f_z_vals) / len(f_z_vals), 2) if f_z_vals else 0.0
 
     if i >= start_idx:
       raw_out[d] = {
@@ -891,15 +921,21 @@ def export_market_raw_json(
           ],
           "etf_935": sig_935.get(d, []),
           "etf_981a": sig_981a.get(d, []),
+          # [新增] 四維度高等判斷純數字指標：[四檔基金平均Z15, 股債Z15(00935÷00865B), 台積電狀態(1多/0平/-1弱)]
+          "macro_4d": [
+              avg_fund_z15,
+              bond_z15_map.get(d, 0.0),
+              tsmc_state_map.get(d, 0),
+          ],
       }
 
   with open(output_path, "w", encoding="utf-8") as f:
     json.dump(raw_out, f, ensure_ascii=False, separators=(",", ":"))
   print(
-      f"✅ 已產出極速純數字檔 {output_path}（共 {len(raw_out)} 交易日，含"
-      " 00935/00981A 波段轉折燈號）",
+      f"✅ 已產出四維度升級版 {output_path}（共 {len(raw_out)} 交易日）",
       flush=True,
   )
+    
 # ==========================================
 # 程式框 6 / 6：Z-Score 計算、統一數字注入 AI 策略生成與 main() 主程式
 # ==========================================
