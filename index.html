@@ -1575,7 +1575,58 @@ ${JSON.stringify(simSummary)}`;
       window.aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
 
       // 記憶盤中輸入數值（切換分頁不再清空）
+      let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
+
+      const tabBtns = document.querySelectorAll('.ai-nav-btn');
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          tabBtns.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentTab = btn.getAttribute('data-tab');
+          renderTabContent();
+        });
+      });
+
+      // 四按鈕限制增減邏輯（總和恆等於 100%，單項介於 0% ~ 100%）
+      window.adjustAlloc = function(targetKey, delta) {
+        const currentVal = allocState[targetKey];
+        if (delta > 0 && currentVal >= 100) return;
+        if (delta < 0 && currentVal <= 0) return;
+
+        const priorityPool = ['bond_00865B', 'cash', 'etf_00935', 'fund'].filter(k => k !== targetKey);
+        let remaining = delta;
+
+        if (delta > 0) {
+          for (const k of priorityPool) {
+            const canTake = Math.min(allocState[k], remaining);
+            allocState[k] -= canTake;
+            allocState[targetKey] += canTake;
+            remaining -= canTake;
+            if (remaining === 0) break;
+          }
+        } else {
+          const giveBack = Math.min(currentVal, Math.abs(delta));
+          allocState[targetKey] -= giveBack;
+          allocState['bond_00865B'] += giveBack;
+        }
+        renderTabContent();
+      };
+
+      window.resetAlloc = function(mode) {
+        if (mode === 'ai') {
+          allocState = { ...aiRecommendedAlloc };
+        } else {
+          allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
+        }
+        renderTabContent();
+      };
+
+      function renderTabContent() {
+        const bodyEl = document.getElementById('ai-tab-body');
+        if (!aiStruct) return;
+
         if (currentTab === 'tab1') {
+
           const c1 = aiStruct['1_chips'] || {};
           // 優先從既有的 rawMarketMap 或 window.marketRawCache 取得數據
           let row = null;
