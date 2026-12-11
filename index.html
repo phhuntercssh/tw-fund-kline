@@ -1576,38 +1576,41 @@ ${JSON.stringify(simSummary)}`;
 
       // 記憶盤中輸入數值（切換分頁不再清空）
         if (currentTab === 'tab1') {
-          if (!window.marketRawCache) {
-            if (!window._fetchingMarketRaw) {
-              window._fetchingMarketRaw = true;
-              fetch('market_raw.json?t=' + Date.now())
-                .then(r => r.ok ? r.json() : null)
-                .then(d => {
-                  window._fetchingMarketRaw = false;
-                  if (d) {
-                    window.marketRawCache = d;
-                    renderTabContent();
-                  }
-                })
-                .catch(() => { window._fetchingMarketRaw = false; });
-            }
-          }
           const c1 = aiStruct['1_chips'] || {};
-          const rawMap = window.marketRawCache || {};
-          const rawKeys = Object.keys(rawMap).sort();
+          // 優先從既有的 rawMarketMap 或 window.marketRawCache 取得數據
+          let row = null;
+          let targetD = '';
 
-          // 找出最新一筆「已結算有效籌碼」的日期（避免今日剛收盤尚未入庫時顯示全 0）
-          const validKeys = rawKeys.filter(k => {
-            const it = rawMap[k];
-            return it && Array.isArray(it.m) && it.m[0] > 100;
-          });
-          const metaEl = document.getElementById('ai-panel-meta');
-          const metaMatch = metaEl ? (metaEl.textContent || '').match(/20\d{2}-\d{2}-\d{2}/) : null;
-          const aiDate = (metaMatch && rawMap[metaMatch[0]]) ? metaMatch[0] : '';
-          const targetD = (aiDate && rawMap[aiDate] && rawMap[aiDate].m && rawMap[aiDate].m[0] > 100)
-            ? aiDate
-            : (validKeys.length ? validKeys[validKeys.length - 1] : (rawKeys[rawKeys.length - 1] || ''));
-          const row = rawMap[targetD] || {};
+          if (typeof rawMarketMap !== 'undefined' && rawMarketMap instanceof Map && rawMarketMap.size > 0) {
+            const allKeys = Array.from(rawMarketMap.keys()).sort();
+            const validKeys = allKeys.filter(k => {
+              const it = rawMarketMap.get(k);
+              return it && Array.isArray(it.m) && it.m[0] > 100;
+            });
+            const cursorD = window.lastClickedChartDate || '';
+            if (cursorD && rawMarketMap.has(cursorD) && rawMarketMap.get(cursorD).m && rawMarketMap.get(cursorD).m[0] > 100) {
+              targetD = cursorD;
+            } else {
+              targetD = validKeys.length ? validKeys[validKeys.length - 1] : allKeys[allKeys.length - 1];
+            }
+            row = rawMarketMap.get(targetD);
+          } else if (window.marketRawCache) {
+            const allKeys = Object.keys(window.marketRawCache).sort();
+            const validKeys = allKeys.filter(k => window.marketRawCache[k] && Array.isArray(window.marketRawCache[k].m) && window.marketRawCache[k].m[0] > 100);
+            targetD = validKeys.length ? validKeys[validKeys.length - 1] : (allKeys[allKeys.length - 1] || '');
+            row = window.marketRawCache[targetD];
+          } else if (!window._fetchingMarketRaw) {
+            window._fetchingMarketRaw = true;
+            fetch('market_raw.json?t=' + Date.now())
+              .then(r => r.ok ? r.json() : null)
+              .then(d => {
+                window._fetchingMarketRaw = false;
+                if (d) { window.marketRawCache = d; renderTabContent(); }
+              })
+              .catch(() => { window._fetchingMarketRaw = false; });
+          }
 
+          row = row || {};
           const RED = '#ff5252';   // 紅色增加 / 買超 / 偏多
           const GREEN = '#00e676'; // 綠色減少 / 賣超 / 偏空
           const GRAY = '#9db2bf';
