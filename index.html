@@ -1621,7 +1621,7 @@ ${JSON.stringify(simSummary)}`;
         renderTabContent();
       };
 
-      // 共用：產生「統一滿版大字籌碼表格」（支援有 AI 評論 & 無 AI 評論一鍵發動）
+      // 共用：產生「九欄等寬對齊滿版大字籌碼表格」（極致緊湊行距 + 濾除重複敘述 + 自動補漲跌%）
       window.buildChipsMatrixHtml = function(targetD, aiRecord) {
         const rawMap = (typeof rawMarketMap !== 'undefined' && rawMarketMap instanceof Map && rawMarketMap.size > 0)
           ? rawMarketMap
@@ -1634,6 +1634,15 @@ ${JSON.stringify(simSummary)}`;
         }
         const row = rawMap.get(targetD) || {};
         const idx = allKeys.indexOf(targetD);
+
+        // 計算當日加權指數漲跌幅 (%)
+        let twiiChgPct = null;
+        if (idx > 0 && row.c) {
+          const prevRow = rawMap.get(allKeys[idx - 1]);
+          if (prevRow && prevRow.c > 0) {
+            twiiChgPct = ((Number(row.c) - Number(prevRow.c)) / Number(prevRow.c)) * 100;
+          }
+        }
 
         // 計算近 20 個交易日波段累計（現貨累計買賣超、期貨淨部位增減）
         let fSpotBand = 0, tSpotBand = 0, dSpotBand = 0;
@@ -1662,25 +1671,7 @@ ${JSON.stringify(simSummary)}`;
         const getCol = (v) => (v > 0 ? RED : (v < 0 ? GREEN : GRAY));
         const fmtYi = (v) => (Math.abs(v) < 0.05 ? '0.0億' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}億`);
         const fmtKou = (v) => (Math.round(v) === 0 ? '0口' : `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}口`);
-
-        const renderSpotWithBand = (dayVal, streakOrDay, bandVal, isStreak) => {
-          const mainTxt = fmtYi(dayVal);
-          const sub1Txt = isStreak
-            ? (streakOrDay !== 0 ? `連${streakOrDay > 0 ? '買' + streakOrDay : '賣' + Math.abs(streakOrDay)}日` : '平')
-            : fmtYi(streakOrDay);
-          const sub2Txt = fmtYi(bandVal);
-          return `
-            <span style="color:${getCol(dayVal)}; font-size:15.5px; font-weight:bold;">${mainTxt}</span>
-            <span style="font-size:12.5px;">(<span style="color:${getCol(streakOrDay)}">${sub1Txt}</span>/<span style="color:${getCol(bandVal)}">${sub2Txt}</span>)</span>
-          `;
-        };
-
-        const renderFutWithBand = (oiVal, chgVal, bandVal) => {
-          return `
-            <span style="color:${getCol(oiVal)}; font-size:15.5px; font-weight:bold;">${fmtKou(oiVal)}</span>
-            <span style="font-size:12.5px;">(<span style="color:${getCol(chgVal)}">${fmtKou(chgVal)}</span>/<span style="color:${getCol(bandVal)}">${fmtKou(bandVal)}</span>)</span>
-          `;
-        };
+        const fmtStreak = (s) => (s === 0 ? '持平' : `連${s > 0 ? '買' + s : '賣' + Math.abs(s)}日`);
 
         const fs = row.f_s || new Array(3).fill(0);
         const fo = row.f_o || new Array(2).fill(0);
@@ -1703,14 +1694,35 @@ ${JSON.stringify(simSummary)}`;
         const slashDate = targetD ? targetD.replace(/-/g, '/') : '最新日期';
         const c1 = (aiRecord && aiRecord['1_chips']) ? aiRecord['1_chips'] : null;
 
-        // 右側合併儲存格：若有 AI 評論顯示綜合判讀；若無 AI 評論顯示原地一鍵發動按鈕
+        // 精煉綜合判讀文字：自動剔除與左側表格重複的法人/融資/位階句子，並在指數旁補上漲跌%
+        let cleanSummary = '';
+        if (c1 && c1.summary) {
+          const sentences = String(c1.summary).split(/[。；]/).map(s => s.trim()).filter(Boolean);
+          const filtered = sentences.filter(s => {
+            if (/120日宏觀位階/.test(s)) return false;
+            if (/外資上市|期貨空單|期貨多單|投信買超|投信賣超/.test(s)) return false;
+            if (/大盤融資餘額|維持率\d/.test(s)) return false;
+            return true;
+          }).map(s => {
+            // 若句子提到「加權指數收在XXXXX點」，自動在點後方加上當日漲跌幅 (-1.5%)
+            if (twiiChgPct !== null && /加權指數收在[\d,.]+點/.test(s) && !/加權指數收在[\d,.]+點\s*\(/.test(s)) {
+              const pctColor = twiiChgPct > 0 ? RED : (twiiChgPct < 0 ? GREEN : GRAY);
+              const pctStr = `${twiiChgPct > 0 ? '+' : ''}${twiiChgPct.toFixed(2)}%`;
+              return s.replace(/(加權指數收在[\d,.]+點)/, `$1(<span style="color:${pctColor}; font-weight:bold;">${pctStr}</span>)`);
+            }
+            return s;
+          });
+          cleanSummary = filtered.length ? (filtered.join('。') + '。') : String(c1.summary);
+        }
+
+        // 右側合併儲存格：若有 AI 評論顯示精煉綜合判讀；若無 AI 評論顯示原地一鍵發動按鈕
         const rightSummaryHtml = c1
-          ? `<div style="font-size:13px; color:#e0e3eb; line-height:1.5; text-align:left; max-height:110px; overflow-y:auto;">${c1.summary || ''}</div>`
-          : `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:6px;">
-               <div style="font-size:12px; color:#9db2bf;">📅 <b>${targetD}</b> 尚未寫入 AI 策略評論</div>
+          ? `<div style="font-size:13.5px; color:#e0e3eb; line-height:1.38; text-align:left; max-height:92px; overflow-y:auto;">${cleanSummary}</div>`
+          : `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:2px;">
+               <div style="font-size:12px; color:#9db2bf;">📅 <b>${targetD}</b> 尚未建立 AI 評論</div>
                <button type="button" id="btn-trigger-ai-${targetD}"
                        onclick="triggerAiReviewAndSave('${targetD}')"
-                       style="background:#2962ff; color:#fff; border:none; padding:7px 14px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:13px;">
+                       style="background:#2962ff; color:#fff; border:none; padding:5px 12px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:12.5px;">
                  ⚡ 發動該日評論並寫入
                </button>
              </div>`;
@@ -1721,53 +1733,72 @@ ${JSON.stringify(simSummary)}`;
           ? c1.rank_120d.replace('位於近120日宏觀位階之', '').replace('區間', '')
           : `${rankVal.toFixed(1)}% + ${rankDesc}`;
 
+        // 統一緊湊儲存格樣式（所有數值欄位皆為相同大字體 14.5px）
+        const tdNum = 'padding:5px 6px; text-align:right; font-size:14.5px; font-weight:bold; white-space:nowrap;';
+        const thBase = 'padding:5px 6px; text-align:right; font-size:12.5px; font-weight:bold; white-space:nowrap;';
+
         return `
           <div style="width:100%; overflow-x:auto;">
             <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
               <thead>
-                <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf; font-size:12.5px;">
-                  <th style="padding:7px 8px; text-align:left; width:12%; color:#ffd54f;">${slashDate}</th>
-                  <th style="padding:7px 8px; text-align:right; width:22%;">上市 (增減/波段)</th>
-                  <th style="padding:7px 8px; text-align:right; width:23%;">期貨 (增減/波段)</th>
-                  <th style="padding:7px 8px; text-align:right; width:15%;">維持率 (評論)</th>
-                  <th style="padding:7px 10px; text-align:left; width:28%; border-left:1px solid #2a2e39;">綜合判讀</th>
+                <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf;">
+                  <th style="padding:5px 7px; text-align:left; width:9%; font-size:13px; color:#ffd54f;">${slashDate}</th>
+                  <th style="${thBase} width:9%;">上市</th>
+                  <th style="${thBase} width:8.5%;">增減</th>
+                  <th style="${thBase} width:10%;">波段</th>
+                  <th style="${thBase} width:10.5%; border-left:1px solid rgba(255,255,255,0.06);">期貨</th>
+                  <th style="${thBase} width:9%;">增減</th>
+                  <th style="${thBase} width:9%;">波段</th>
+                  <th style="${thBase} width:13%; border-left:1px solid rgba(255,255,255,0.06);">維持率 (評論)</th>
+                  <th style="padding:5px 9px; text-align:left; width:22%; font-size:12.5px; border-left:1px solid #2a2e39;">綜合判讀</th>
                 </tr>
               </thead>
               <tbody>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">外資</td>
-                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(fs[0], fs[2], fSpotBand, true)}</td>
-                  <td style="padding:8px; text-align:right;">${renderFutWithBand(fo[0], fo[1], fFutBand)}</td>
-                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(fo[1] || fs[0])};">${fNote}</td>
-                  <td rowspan="3" style="padding:8px 10px; vertical-align:middle; border-left:1px solid #2a2e39; background:rgba(19,23,34,0.6);">${rightSummaryHtml}</td>
+                  <td style="padding:5px 7px; color:#ffffff; font-weight:bold; font-size:14.5px;">外資</td>
+                  <td style="${tdNum} color:${getCol(fs[0])};">${fmtYi(fs[0])}</td>
+                  <td style="${tdNum} color:${getCol(fs[2])};">${fmtStreak(fs[2])}</td>
+                  <td style="${tdNum} color:${getCol(fSpotBand)};">${fmtYi(fSpotBand)}</td>
+                  <td style="${tdNum} color:${getCol(fo[0])}; border-left:1px solid rgba(255,255,255,0.06);">${fmtKou(fo[0])}</td>
+                  <td style="${tdNum} color:${getCol(fo[1])};">${fmtKou(fo[1])}</td>
+                  <td style="${tdNum} color:${getCol(fFutBand)};">${fmtKou(fFutBand)}</td>
+                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(fo[1] || fs[0])}; border-left:1px solid rgba(255,255,255,0.06); white-space:nowrap;">${fNote}</td>
+                  <td rowspan="3" style="padding:5px 9px; vertical-align:middle; border-left:1px solid #2a2e39; background:rgba(19,23,34,0.65);">${rightSummaryHtml}</td>
                 </tr>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">投信</td>
-                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(ts[0], ts[2], tSpotBand, true)}</td>
-                  <td style="padding:8px; text-align:right;">${renderFutWithBand(to[0], to[1], tFutBand)}</td>
-                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ts[0])};">${tNote}</td>
+                  <td style="padding:5px 7px; color:#ffffff; font-weight:bold; font-size:14.5px;">投信</td>
+                  <td style="${tdNum} color:${getCol(ts[0])};">${fmtYi(ts[0])}</td>
+                  <td style="${tdNum} color:${getCol(ts[2])};">${fmtStreak(ts[2])}</td>
+                  <td style="${tdNum} color:${getCol(tSpotBand)};">${fmtYi(tSpotBand)}</td>
+                  <td style="${tdNum} color:${getCol(to[0])}; border-left:1px solid rgba(255,255,255,0.06);">${fmtKou(to[0])}</td>
+                  <td style="${tdNum} color:${getCol(to[1])};">${fmtKou(to[1])}</td>
+                  <td style="${tdNum} color:${getCol(tFutBand)};">${fmtKou(tFutBand)}</td>
+                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ts[0])}; border-left:1px solid rgba(255,255,255,0.06); white-space:nowrap;">${tNote}</td>
                 </tr>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">自營</td>
-                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(ds[0], ds[0], dSpotBand, false)}</td>
-                  <td style="padding:8px; text-align:right;">${renderFutWithBand(do_[0], do_[1], dFutBand)}</td>
-                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ds[0])};">${dNote}</td>
+                <tr style="border-bottom:1px solid #2a2e39;">
+                  <td style="padding:5px 7px; color:#ffffff; font-weight:bold; font-size:14.5px;">自營</td>
+                  <td style="${tdNum} color:${getCol(ds.at(0))};">${fmtYi(ds.at(0))}</td>
+                  <td style="${tdNum} color:${getCol(ds.at(0))};">${fmtYi(ds.at(0))}</td>
+                  <td style="${tdNum} color:${getCol(dSpotBand)};">${fmtYi(dSpotBand)}</td>
+                  <td style="${tdNum} color:${getCol(do_.at(0))}; border-left:1px solid rgba(255,255,255,0.06);">${fmtKou(do_.at(0))}</td>
+                  <td style="${tdNum} color:${getCol(do_.at(1))};">${fmtKou(do_.at(1))}</td>
+                  <td style="${tdNum} color:${getCol(dFutBand)};">${fmtKou(dFutBand)}</td>
+                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ds.at(0))}; border-left:1px solid rgba(255,255,255,0.06); white-space:nowrap;">${dNote}</td>
                 </tr>
                 <tr style="background:rgba(30,34,45,0.65);">
-                  <td style="padding:8px; color:#ffd54f; font-weight:bold; font-size:14.5px;">融資(大盤)</td>
-                  <td style="padding:8px; text-align:right;">
-                    <span style="color:#ffffff; font-size:15.5px; font-weight:bold;">${Number(m[0]).toLocaleString()}億</span>
-                    <span style="font-size:12.5px;">(<span style="color:${getCol(m[1])}">${fmtYi(m[1])}</span>/<span style="color:${getCol(m[2])}">${fmtYi(m[2])}</span>)</span>
+                  <td style="padding:5px 7px; color:#ffd54f; font-weight:bold; font-size:14.5px;">融資(大盤)</td>
+                  <td style="${tdNum} color:#ffffff;">${Number(m.at(0)).toLocaleString()}億</td>
+                  <td style="${tdNum} color:${getCol(m.at(1))};">${fmtYi(m.at(1))}</td>
+                  <td style="${tdNum} color:${getCol(m.at(2))};">${fmtYi(m.at(2))}</td>
+                  <td colspan="3" style="${tdNum} border-left:1px solid rgba(255,255,255,0.06);">
+                    <span style="color:#9db2bf; font-size:13px;">20日</span>
+                    <span style="color:${getCol(m.at(2))};">${fmtYi(m.at(2))}</span>
                   </td>
-                  <td style="padding:8px; text-align:right;">
-                    <span style="color:#9db2bf; font-size:12.5px;">20日</span>
-                    <span style="color:${getCol(m[2])}; font-size:15px; font-weight:bold;">${fmtYi(m[2])}</span>
+                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${rateCol}; border-left:1px solid rgba(255,255,255,0.06); white-space:nowrap;">
+                    ${rate.toFixed(1)}% (${rateNote})
                   </td>
-                  <td style="padding:8px; text-align:right;">
-                    <span style="color:${rateCol}; font-size:15.5px; font-weight:bold;">${rate.toFixed(1)}%</span>
-                    <span style="color:${rateCol}; font-size:12.5px;">(${rateNote})</span>
-                  </td>
-                  <td style="padding:8px 10px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff;">
+                  <td style="padding:5px 9px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff; white-space:nowrap;">
                     120日宏觀：${rankText}
                   </td>
                 </tr>
@@ -1776,6 +1807,7 @@ ${JSON.stringify(simSummary)}`;
           </div>
         `;
       };
+
       // 從表格按鈕直接發動指定歷史日 AI 評論並寫入
       window.triggerHistAiFromTable = function(dateStr) {
         const tab8Btn = document.querySelector('.ai-nav-btn[data-tab="tab8"]');
