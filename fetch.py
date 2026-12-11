@@ -1225,8 +1225,8 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     "current_stage": 1,
     "stages": [
       {{"step": "第1批 (3%)", "trigger": "15日Z-Score站上0軸且外資大補空單", "est_level": "大盤 38,800~39,000 / 15日Z > 0.0"}},
-      {"step": "第2批 (3%)", "trigger": "15日Z-Score回測0~+0.3不破確認走穩", "est_level": "回測15MA有守 / 40日Z > -0.5"},
-      {"step": "第3批 (4%)", "trigger": "40日Z-Score正式突破0軸確認趨勢翻多", "est_level": "站穩40MA / 40日Z > +0.1"}
+      {{"step": "第2批 (3%)", "trigger": "15日Z-Score回測0~+0.3不破確認走穩", "est_level": "回測15MA有守 / 40日Z > -0.5"}},
+      {{"step": "第3批 (4%)", "trigger": "40日Z-Score正式突破0軸確認趨勢翻多", "est_level": "站穩40MA / 40日Z > +0.1"}}
     ],
     "stop_loss": "15日Z-Score跌破 -1.5 且 40日Z-Score跌破 -2.0 時退回防禦配置"
   }},
