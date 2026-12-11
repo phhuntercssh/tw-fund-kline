@@ -1149,11 +1149,23 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 {json.dumps(full_snapshot, ensure_ascii=False)}
 """
 
-    resp = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-    )
-    raw_txt = (resp.text or "").strip()
+    resp = None
+    for model_name in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"):
+      try:
+        resp = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+        )
+        if resp and resp.text:
+          print(f"✅ 成功使用模型 {model_name} 生成結構化策略！", flush=True)
+          break
+      except Exception as m_err:
+        print(f"⚠️ 嘗試模型 {model_name} 失敗: {m_err}", flush=True)
+
+    if not resp or not resp.text:
+      raise RuntimeError("所有備援模型皆無法取得回應")
+    raw_txt = resp.text.strip()
+
     raw_txt = re.sub(r"^```(?:json)?\s*", "", raw_txt)
     raw_txt = re.sub(r"\s*```$", "", raw_txt).strip()
     structured_obj = json.loads(raw_txt)
