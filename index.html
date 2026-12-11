@@ -455,16 +455,15 @@ async function initQuantDataEngine() {
     aiHistoryMap = new Map(Object.entries(mergedAiObj || {}));
     console.log(`✅ 已載入合併後 AI 歷史評論共 ${aiHistoryMap.size} 筆`);
 
-    // 預設渲染最新一個交易日
+    // 預設渲染最新一個交易日到上方控制台
     const allDates = Array.from(rawMarketMap.keys()).sort();
-    if (allDates.length > 0) {
-      onChartDateHover(allDates[allDates.length - 1]);
+    if (allDates.length > 0 && typeof window.syncTopAiConsoleByDate === 'function') {
+      window.syncTopAiConsoleByDate(allDates[allDates.length - 1]);
     }
   } catch (err) {
     console.error("初始化量化快取失敗:", err);
   }
 }
-
   
 
       // 保存盤後正式版資料，方便隨時一鍵還原
@@ -1768,7 +1767,6 @@ ${JSON.stringify(simSummary)}`;
           `;
         }
 
-
         // 5. 3-3-4 分批建倉與停損（簡易畫風階梯軌跡圖）
         else if (currentTab === 'tab5') {
           const ex = aiStruct['5_execution'] || {};
@@ -1850,7 +1848,7 @@ ${JSON.stringify(simSummary)}`;
           `;
           if (!simInputCache.twii) {
             autoPrefillMarketData(false);
-          }
+          }          
         }
 
         // 8. AI 歷史評論回看 ＋ 指定日無未來函數發動 ＋ 區段績效回測
@@ -1893,11 +1891,91 @@ ${JSON.stringify(simSummary)}`;
             </div>
           `;
           renderAiHistoryList();
-        }
-
-        
+        }       
       }
 
+      // [新增] 補上 tab4 還原按鈕別名
+      window.resetAllocToAi = function() {
+        window.resetAlloc('ai');
+      };
+
+      // [新增] 提供給四圖區滑鼠移動連動的統一渲染接口
+      window.syncTopAiConsoleByDate = function(dateStr) {
+        const bodyEl = document.getElementById('ai-tab-body');
+        const timeEl = document.getElementById('ai-panel-time');
+        if (!bodyEl) return;
+
+        window.lastClickedChartDate = dateStr;
+        const r = rawMarketMap.get(dateStr);
+        const aiRecord = aiHistoryMap.get(dateStr);
+
+        // 1. 標題列即時顯示該日日期與 120日宏觀位階 / 轉折燈號（0ms 延遲）
+        if (timeEl) {
+          let turnBadge = '';
+          if (r && Array.isArray(r.etf_981a) && r.etf_981a.length >= 4) {
+            const tInfo = TURN_TEXT[String(r.etf_981a[3])] || TURN_TEXT["0"];
+            turnBadge = ` ｜ 00981A：<b style="color:${tInfo.color};">${tInfo.label}</b>`;
+          }
+          timeEl.innerHTML = `游標日：<b>${dateStr}</b>${r ? ` ｜ 120日位階：<b>${r.r}%</b>` : ''}${turnBadge}`;
+        }
+
+        // 2. 若 ai_history.json / localStorage 已有該日 AI 評論 -> 立即切換成完整 1~6 號策略看板！
+        if (aiRecord && (aiRecord['1_chips'] || aiRecord['4_allocation'])) {
+          window.aiStruct = window.normalizeAiStruct(aiRecord, dateStr);
+          const al = window.aiStruct['4_allocation'] || {};
+          window.aiRecommendedAlloc = {
+            fund: Number(al.fund ?? 25),
+            etf_00935: Number(al.etf_00935 ?? 25),
+            bond_00865B: Number(al.bond_00865B ?? 25),
+            cash: Number(al.cash ?? 25)
+          };
+          window.allocState = { ...window.aiRecommendedAlloc };
+          // 若目前停留在 tab7(即時推演) 或 tab8(回看)，自動切回 tab1(籌碼與位階) 顯示該日分析
+          if (currentTab === 'tab7' || currentTab === 'tab8') {
+            currentTab = 'tab1';
+            tabBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === 'tab1'));
+          }
+          renderTabContent();
+        } 
+        // 3. 若該日尚無 AI 評論 -> 在控制台顯示該日硬數據摘要 ＋「⚡ 發動該日評論並寫入」按鈕
+        else {
+          let hardPreviewHtml = '';
+          if (r) {
+            const [fTwse = 0, fTpex = 0] = r.f_s || [];
+            const [fOi = 0, fOiChg = 0] = r.f_o || [];
+            const [tTwse = 0, tTpex = 0] = r.t_s || [];
+            const [mBal = 0, mChg1d = 0, , mMaint = 160] = r.m || [];
+            const e935 = r.etf_935 || [];
+            const e981a = r.etf_981a || [];
+            const t935 = TURN_TEXT[String(e935[3])] || TURN_TEXT["0"];
+            const t981a = TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"];
+
+            hardPreviewHtml = `
+              <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px; background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:8px 10px; margin-bottom:10px; font-size:12px; text-align:left; font-variant-numeric:tabular-nums;">
+                <div>📌 <b>外資現/期：</b>上市 ${fTwse}億 / 上櫃 ${fTpex}億 ｜ 期貨 ${fOi.toLocaleString()}口 (${fOiChg >= 0 ? '+' : ''}${fOiChg})</div>
+                <div>📌 <b>投信/融資：</b>上市 ${tTwse}億 / 上櫃 ${tTpex}億 ｜ 融資 ${mBal}億 (${mChg1d >= 0 ? '+' : ''}${mChg1d}億) 維持率 ${mMaint}%</div>
+                <div>🎯 <b>00935 (${e935[0] || '--'}元)：</b><span style="color:${t935.color}; font-weight:bold;">${t935.label}</span> (回撤 ${e935[2] || 0}%)</div>
+                <div>🎯 <b>00981A (${e981a[0] || '--'}元)：</b><span style="color:${t981a.color}; font-weight:bold;">${t981a.label}</span> (回撤 ${e981a[2] || 0}%)</div>
+              </div>`;
+          }
+
+          bodyEl.innerHTML = `
+            <div style="padding:8px 4px; text-align:center;">
+              ${hardPreviewHtml}
+              <div style="color:#9db2bf; font-size:12.5px; margin-bottom:8px;">
+                📅 <b>${dateStr}</b> 尚未寫入 AI 量化策略評論
+              </div>
+              <button type="button" id="btn-trigger-ai-${dateStr}"
+                      onclick="triggerAiReviewAndSave('${dateStr}')"
+                      style="background:#2962ff; color:#fff; border:none; padding:7px 16px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12.5px;">
+                ⚡ 發動該日評論並寫入
+              </button>
+            </div>`;
+        }
+      };
+
+
+      
       fetch('./commentary.json?t=' + Date.now())
         .then(res => {
           if (!res.ok) throw new Error('尚未產生 commentary.json');
@@ -2613,7 +2691,17 @@ function initCharts() {
 
       const m = currentMetricsMap[dateStr];
       if (!m) return;
-
+      // [新增] 滑鼠在四個圖區移動時，150ms 防抖自動載入該日 AI 評論或顯示發動按鈕
+      if (dateStr !== currentHoverDate) {
+        currentHoverDate = dateStr;
+        clearTimeout(aiRenderTimer);
+        aiRenderTimer = setTimeout(() => {
+          if (typeof window.syncTopAiConsoleByDate === 'function') {
+            window.syncTopAiConsoleByDate(dateStr);
+          }
+        }, 150);
+      }
+      
       if (sourceIdx !== 0) safeSyncCrosshair(z20Chart, m.zs_f_00935, dateStr, z20SeriesMap['f_00935']);
       if (sourceIdx !== 1) safeSyncCrosshair(z60Chart, m.zl_f_00935, dateStr, z60SeriesMap['f_00935']);
       if (sourceIdx !== 2) safeSyncCrosshair(ratioChart, m.rel_f_00935, dateStr, ratioSeriesMap['f_00935']);
@@ -3427,16 +3515,12 @@ window.triggerAiReviewAndSave = async function(dateStr) {
   }
 
   try {
-    // 1. 直接呼叫您已經寫好且具備硬數據錨點的 runHistoricalDayAI
+    // 1. 直接呼叫具備硬數據錨點的 runHistoricalDayAI（自動寫入 localStorage 與 aiHistoryMap）
     await window.runHistoricalDayAI(dateStr);
 
-    // 2. 檢查是否已成功寫入 aiHistoryMap，若成功則立即更新控制台與歷史清單
-    if (aiHistoryMap.has(dateStr)) {
-      renderAiConsolePanel(dateStr);
-      // 同步刷新上方 1~6 號視覺化模組（若您希望同時切換主看板）
-      if (typeof window.applyHistoryDayToView === "function") {
-        await window.applyHistoryDayToView(dateStr);
-      }
+    // 2. 寫入成功後，立即將該日完整 1~6 號 AI 策略看板渲染到上方控制台
+    if (aiHistoryMap.has(dateStr) && typeof window.syncTopAiConsoleByDate === "function") {
+      window.syncTopAiConsoleByDate(dateStr);
     }
   } catch (err) {
     console.error("發動該日評論失敗:", err);
@@ -3446,6 +3530,7 @@ window.triggerAiReviewAndSave = async function(dateStr) {
     }
   }
 };
+
 
 
   // 2. 將純數字組裝成「強制引用硬數據字串」，餵給 AI 時絕對不會變成模糊空話
