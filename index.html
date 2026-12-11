@@ -1763,12 +1763,23 @@ ${JSON.stringify(simSummary)}`;
               <thead>
                 <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf;">
                   <th style="padding:5px 6px; text-align:left; width:8.5%; font-size:13px; color:#ffd54f;">${slashDate}</th>
-                  <th colspan="3" style="${thGrpStyle} width:25%;">上市 (增減, 波段)</th>
-                  <th colspan="3" style="${thGrpStyle} width:26%; border-left:1px solid rgba(255,255,255,0.08);">期貨 (增減, 波段)</th>
+                  <th colspan="3" style="padding:5px 14px; width:25%; font-size:13px; font-weight:bold;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                      <span>上市</span>
+                      <span style="color:#788996; font-weight:normal;">(增減, 波段)</span>
+                    </div>
+                  </th>
+                  <th colspan="3" style="padding:5px 14px; width:26%; font-size:13px; font-weight:bold; border-left:1px solid rgba(255,255,255,0.08);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                      <span>期貨</span>
+                      <span style="color:#788996; font-weight:normal;">(增減, 波段)</span>
+                    </div>
+                  </th>
                   <th style="${thGrpStyle} width:12.5%; border-left:1px solid rgba(255,255,255,0.08);">維持率 (評論)</th>
                   <th style="padding:5px 9px; text-align:left; width:28%; font-size:13px; border-left:1px solid #2a2e39;">綜合判讀</th>
                 </tr>
               </thead>
+
               <tbody>
                 <tr style="border-bottom:1px solid #2a2e39;">
                   <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14.5px;">外資</td>
