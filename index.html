@@ -1621,142 +1621,185 @@ ${JSON.stringify(simSummary)}`;
         renderTabContent();
       };
 
+      // 共用：產生「統一滿版大字籌碼表格」（支援有 AI 評論 & 無 AI 評論一鍵發動）
+      window.buildChipsMatrixHtml = function(targetD, aiRecord) {
+        const rawMap = (typeof rawMarketMap !== 'undefined' && rawMarketMap instanceof Map && rawMarketMap.size > 0)
+          ? rawMarketMap
+          : new Map(Object.entries(window.marketRawCache || {}));
+
+        const allKeys = Array.from(rawMap.keys()).sort();
+        if (!targetD || !rawMap.has(targetD)) {
+          const validKeys = allKeys.filter(k => rawMap.get(k) && Array.isArray(rawMap.get(k).m) && rawMap.get(k).m[0] > 100);
+          targetD = validKeys.length ? validKeys[validKeys.length - 1] : (allKeys[allKeys.length - 1] || '');
+        }
+        const row = rawMap.get(targetD) || {};
+        const idx = allKeys.indexOf(targetD);
+
+        // 計算近 20 個交易日波段累計（現貨累計買賣超、期貨淨部位增減）
+        let fSpotBand = 0, tSpotBand = 0, dSpotBand = 0;
+        let fFutBand = 0, tFutBand = 0, dFutBand = 0;
+        if (idx >= 0) {
+          const startIdx = Math.max(0, idx - 19);
+          for (let i = startIdx; i <= idx; i++) {
+            const it = rawMap.get(allKeys[i]);
+            if (!it) continue;
+            if (Array.isArray(it.f_s)) fSpotBand += Number(it.f_s[0] || 0);
+            if (Array.isArray(it.t_s)) tSpotBand += Number(it.t_s[0] || 0);
+            if (Array.isArray(it.d_s)) dSpotBand += Number(it.d_s[0] || 0);
+          }
+          const baseIt = rawMap.get(allKeys[Math.max(0, idx - 20)]) || rawMap.get(allKeys[startIdx]);
+          if (baseIt) {
+            if (Array.isArray(row.f_o) && Array.isArray(baseIt.f_o)) fFutBand = Number(row.f_o[0] || 0) - Number(baseIt.f_o[0] || 0);
+            if (Array.isArray(row.t_o) && Array.isArray(baseIt.t_o)) tFutBand = Number(row.t_o[0] || 0) - Number(baseIt.t_o[0] || 0);
+            if (Array.isArray(row.d_o) && Array.isArray(baseIt.d_o)) dFutBand = Number(row.d_o[0] || 0) - Number(baseIt.d_o[0] || 0);
+          }
+        }
+
+        const RED = '#ff5252';   // 紅色增加 / 買超 / 偏多
+        const GREEN = '#00e676'; // 綠色減少 / 賣超 / 偏空
+        const GRAY = '#9db2bf';
+
+        const getCol = (v) => (v > 0 ? RED : (v < 0 ? GREEN : GRAY));
+        const fmtYi = (v) => (Math.abs(v) < 0.05 ? '0.0億' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}億`);
+        const fmtKou = (v) => (Math.round(v) === 0 ? '0口' : `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}口`);
+
+        const renderSpotWithBand = (dayVal, streakOrDay, bandVal, isStreak) => {
+          const mainTxt = fmtYi(dayVal);
+          const sub1Txt = isStreak
+            ? (streakOrDay !== 0 ? `連${streakOrDay > 0 ? '買' + streakOrDay : '賣' + Math.abs(streakOrDay)}日` : '平')
+            : fmtYi(streakOrDay);
+          const sub2Txt = fmtYi(bandVal);
+          return `
+            <span style="color:${getCol(dayVal)}; font-size:15.5px; font-weight:bold;">${mainTxt}</span>
+            <span style="font-size:12.5px;">(<span style="color:${getCol(streakOrDay)}">${sub1Txt}</span>/<span style="color:${getCol(bandVal)}">${sub2Txt}</span>)</span>
+          `;
+        };
+
+        const renderFutWithBand = (oiVal, chgVal, bandVal) => {
+          return `
+            <span style="color:${getCol(oiVal)}; font-size:15.5px; font-weight:bold;">${fmtKou(oiVal)}</span>
+            <span style="font-size:12.5px;">(<span style="color:${getCol(chgVal)}">${fmtKou(chgVal)}</span>/<span style="color:${getCol(bandVal)}">${fmtKou(bandVal)}</span>)</span>
+          `;
+        };
+
+        const fs = row.f_s || new Array(3).fill(0);
+        const fo = row.f_o || new Array(2).fill(0);
+        const ts = row.t_s || new Array(3).fill(0);
+        const to = row.t_o || new Array(2).fill(0);
+        const ds = row.d_s || new Array(2).fill(0);
+        const do_ = row.d_o || new Array(2).fill(0);
+        const m = row.m || [0, 0, 0, 160.0];
+
+        const fNote = fo[1] >= 3000 ? '期貨大減空/補多' : (fo[1] <= -3000 ? '期貨大增空單' : (fs[0] > 0 ? '現貨偏多買超' : (fs[0] < 0 ? '現貨調節賣超' : '觀望')));
+        const tNote = ts[2] >= 3 ? `連買${ts[2]}日護盤` : (ts[2] <= -3 ? `連賣${Math.abs(ts[2])}日結帳` : (ts[0] > 0 ? '內資小幅加碼' : (ts[0] < 0 ? '內資小幅調節' : '持平')));
+        const dNote = ds[0] >= 30 ? '權證避險追買' : (ds[0] <= -30 ? '避險賣壓湧現' : '短線避險操作');
+
+        const rate = Number(m[3] || 160.0);
+        let rateCol = '#ffffff', rateNote = '水位健康';
+        if (rate < 140) { rateCol = GREEN; rateNote = '斷頭追繳警戒'; }
+        else if (rate < 150) { rateCol = GREEN; rateNote = '浮額清洗中'; }
+        else if (rate > 172) { rateCol = RED; rateNote = '槓桿偏熱'; }
+
+        const slashDate = targetD ? targetD.replace(/-/g, '/') : '最新日期';
+        const c1 = (aiRecord && aiRecord['1_chips']) ? aiRecord['1_chips'] : null;
+
+        // 右側合併儲存格：若有 AI 評論顯示綜合判讀；若無 AI 評論顯示原地一鍵發動按鈕
+        const rightSummaryHtml = c1
+          ? `<div style="font-size:13px; color:#e0e3eb; line-height:1.5; text-align:left; max-height:110px; overflow-y:auto;">${c1.summary || ''}</div>`
+          : `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:6px;">
+               <div style="font-size:12px; color:#9db2bf;">📅 <b>${targetD}</b> 尚未寫入 AI 策略評論</div>
+               <button type="button" id="btn-trigger-ai-${targetD}"
+                       onclick="triggerAiReviewAndSave('${targetD}')"
+                       style="background:#2962ff; color:#fff; border:none; padding:7px 14px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:13px;">
+                 ⚡ 發動該日評論並寫入
+               </button>
+             </div>`;
+
+        const rankVal = Number(row.r || 50);
+        const rankDesc = rankVal <= 20 ? '絕對低檔' : (rankVal <= 40 ? '偏低區間' : (rankVal >= 80 ? '高檔過熱' : '中軸震盪'));
+        const rankText = (c1 && c1.rank_120d)
+          ? c1.rank_120d.replace('位於近120日宏觀位階之', '').replace('區間', '')
+          : `${rankVal.toFixed(1)}% + ${rankDesc}`;
+
+        return `
+          <div style="width:100%; overflow-x:auto;">
+            <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
+              <thead>
+                <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf; font-size:12.5px;">
+                  <th style="padding:7px 8px; text-align:left; width:12%; color:#ffd54f;">${slashDate}</th>
+                  <th style="padding:7px 8px; text-align:right; width:22%;">上市 (增減/波段)</th>
+                  <th style="padding:7px 8px; text-align:right; width:23%;">期貨 (增減/波段)</th>
+                  <th style="padding:7px 8px; text-align:right; width:15%;">維持率 (評論)</th>
+                  <th style="padding:7px 10px; text-align:left; width:28%; border-left:1px solid #2a2e39;">綜合判讀</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style="border-bottom:1px solid #2a2e39;">
+                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">外資</td>
+                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(fs[0], fs[2], fSpotBand, true)}</td>
+                  <td style="padding:8px; text-align:right;">${renderFutWithBand(fo[0], fo[1], fFutBand)}</td>
+                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(fo[1] || fs[0])};">${fNote}</td>
+                  <td rowspan="3" style="padding:8px 10px; vertical-align:middle; border-left:1px solid #2a2e39; background:rgba(19,23,34,0.6);">${rightSummaryHtml}</td>
+                </tr>
+                <tr style="border-bottom:1px solid #2a2e39;">
+                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">投信</td>
+                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(ts[0], ts[2], tSpotBand, true)}</td>
+                  <td style="padding:8px; text-align:right;">${renderFutWithBand(to[0], to[1], tFutBand)}</td>
+                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ts[0])};">${tNote}</td>
+                </tr>
+                <tr style="border-bottom:1px solid #2a2e39;">
+                  <td style="padding:8px; color:#ffffff; font-weight:bold; font-size:15px;">自營</td>
+                  <td style="padding:8px; text-align:right;">${renderSpotWithBand(ds[0], ds[0], dSpotBand, false)}</td>
+                  <td style="padding:8px; text-align:right;">${renderFutWithBand(do_[0], do_[1], dFutBand)}</td>
+                  <td style="padding:8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ds[0])};">${dNote}</td>
+                </tr>
+                <tr style="background:rgba(30,34,45,0.65);">
+                  <td style="padding:8px; color:#ffd54f; font-weight:bold; font-size:14.5px;">融資(大盤)</td>
+                  <td style="padding:8px; text-align:right;">
+                    <span style="color:#ffffff; font-size:15.5px; font-weight:bold;">${Number(m[0]).toLocaleString()}億</span>
+                    <span style="font-size:12.5px;">(<span style="color:${getCol(m[1])}">${fmtYi(m[1])}</span>/<span style="color:${getCol(m[2])}">${fmtYi(m[2])}</span>)</span>
+                  </td>
+                  <td style="padding:8px; text-align:right;">
+                    <span style="color:#9db2bf; font-size:12.5px;">20日</span>
+                    <span style="color:${getCol(m[2])}; font-size:15px; font-weight:bold;">${fmtYi(m[2])}</span>
+                  </td>
+                  <td style="padding:8px; text-align:right;">
+                    <span style="color:${rateCol}; font-size:15.5px; font-weight:bold;">${rate.toFixed(1)}%</span>
+                    <span style="color:${rateCol}; font-size:12.5px;">(${rateNote})</span>
+                  </td>
+                  <td style="padding:8px 10px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff;">
+                    120日宏觀：${rankText}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+      // 從表格按鈕直接發動指定歷史日 AI 評論並寫入
+      window.triggerHistAiFromTable = function(dateStr) {
+        const tab8Btn = document.querySelector('.ai-nav-btn[data-tab="tab8"]');
+        if (tab8Btn) tab8Btn.click();
+        setTimeout(() => {
+          const inp = document.getElementById('hist-target-date');
+          if (inp) inp.value = dateStr;
+          if (typeof window.runHistoricalDayAI === 'function') {
+            window.runHistoricalDayAI();
+          }
+        }, 80);
+      };
+
+      
       function renderTabContent() {
         const bodyEl = document.getElementById('ai-tab-body');
         if (!aiStruct) return;
 
         if (currentTab === 'tab1') {
-
-          const c1 = aiStruct['1_chips'] || {};
-          // 優先從既有的 rawMarketMap 或 window.marketRawCache 取得數據
-          let row = null;
-          let targetD = '';
-
-          if (typeof rawMarketMap !== 'undefined' && rawMarketMap instanceof Map && rawMarketMap.size > 0) {
-            const allKeys = Array.from(rawMarketMap.keys()).sort();
-            const validKeys = allKeys.filter(k => {
-              const it = rawMarketMap.get(k);
-              return it && Array.isArray(it.m) && it.m[0] > 100;
-            });
-            const cursorD = window.lastClickedChartDate || '';
-            if (cursorD && rawMarketMap.has(cursorD) && rawMarketMap.get(cursorD).m && rawMarketMap.get(cursorD).m[0] > 100) {
-              targetD = cursorD;
-            } else {
-              targetD = validKeys.length ? validKeys[validKeys.length - 1] : allKeys[allKeys.length - 1];
-            }
-            row = rawMarketMap.get(targetD);
-          } else if (window.marketRawCache) {
-            const allKeys = Object.keys(window.marketRawCache).sort();
-            const validKeys = allKeys.filter(k => window.marketRawCache[k] && Array.isArray(window.marketRawCache[k].m) && window.marketRawCache[k].m[0] > 100);
-            targetD = validKeys.length ? validKeys[validKeys.length - 1] : (allKeys[allKeys.length - 1] || '');
-            row = window.marketRawCache[targetD];
-          } else if (!window._fetchingMarketRaw) {
-            window._fetchingMarketRaw = true;
-            fetch('market_raw.json?t=' + Date.now())
-              .then(r => r.ok ? r.json() : null)
-              .then(d => {
-                window._fetchingMarketRaw = false;
-                if (d) { window.marketRawCache = d; renderTabContent(); }
-              })
-              .catch(() => { window._fetchingMarketRaw = false; });
-          }
-
-          row = row || {};
-          const RED = '#ff5252';   // 紅色增加 / 買超 / 偏多
-          const GREEN = '#00e676'; // 綠色減少 / 賣超 / 偏空
-          const GRAY = '#9db2bf';
-
-          const getCol = (v) => (v > 0 ? RED : (v < 0 ? GREEN : GRAY));
-          const fmtYi = (v) => (v === 0 ? '0.0億' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}億`);
-          const fmtKou = (v) => (v === 0 ? '0口' : `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}口`);
-
-          const renderDual = (mainVal, subVal, unitMain, isStreak = false) => {
-            const mTxt = unitMain === '億' ? fmtYi(mainVal) : fmtKou(mainVal);
-            let sTxt = '';
-            if (isStreak) {
-              sTxt = subVal !== 0 ? `(連${subVal > 0 ? '買' + subVal : '賣' + Math.abs(subVal)}日)` : '(平)';
-            } else {
-              sTxt = unitMain === '億' ? `(${fmtYi(subVal)})` : `(${fmtKou(subVal)})`;
-            }
-            return `<span style="color:${getCol(mainVal)}; font-size:16px; font-weight:bold;">${mTxt}</span> <span style="color:${getCol(subVal)}; font-size:13px;">${sTxt}</span>`;
-          };
-
-          const fs = row.f_s || new Array(3).fill(0);
-          const fo = row.f_o || new Array(2).fill(0);
-          const ts = row.t_s || new Array(3).fill(0);
-          const to = row.t_o || new Array(2).fill(0);
-          const ds = row.d_s || new Array(2).fill(0);
-          const do_ = row.d_o || new Array(2).fill(0);
-          const m = row.m || [0, 0, 0, 160.0];
-
-          const fNote = fo[1] >= 3000 ? '期貨大減空/補多' : (fo[1] <= -3000 ? '期貨大增空單' : (fs[0] > 0 ? '現貨偏多買超' : (fs[0] < 0 ? '現貨調節賣超' : '觀望')));
-          const tNote = ts[2] >= 3 ? `連買${ts[2]}日護盤` : (ts[2] <= -3 ? `連賣${Math.abs(ts[2])}日結帳` : (ts[0] > 0 ? '內資小幅加碼' : (ts[0] < 0 ? '內資小幅調節' : '持平')));
-          const dNote = ds[0] >= 30 ? '權證避險追買' : (ds[0] <= -30 ? '避險賣壓湧現' : '短線避險操作');
-
-          const rate = Number(m[3] || 160.0);
-          let rateCol = '#ffffff', rateNote = '水位健康';
-          if (rate < 140) { rateCol = GREEN; rateNote = '斷頭追繳警戒'; }
-          else if (rate < 150) { rateCol = GREEN; rateNote = '浮額清洗中'; }
-          else if (rate > 172) { rateCol = RED; rateNote = '槓桿偏熱'; }
-
-          bodyEl.innerHTML = `
-            <div style="width:100%; overflow-x:auto; margin-bottom:8px;">
-              <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
-                <thead>
-                  <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf; font-size:13px;">
-                    <th style="padding:8px 10px; text-align:left; width:16%;">類別 (${targetD ? targetD.slice(5) : '最新'})</th>
-                    <th style="padding:8px 10px; text-align:right; width:22%;">上市 (增減)</th>
-                    <th style="padding:8px 10px; text-align:right; width:20%;">上櫃 (增減)</th>
-                    <th style="padding:8px 10px; text-align:right; width:22%;">期貨 (增減)</th>
-                    <th style="padding:8px 10px; text-align:right; width:20%;">維持率 (評論)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style="border-bottom:1px solid #2a2e39;">
-                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">外資</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(fs[0], fs[2], '億', true)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(fs[1], fs[1], '億', false)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(fo[0], fo[1], '口', false)}</td>
-                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(fo[1] || fs[0])};">${fNote}</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid #2a2e39;">
-                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">投信</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(ts[0], ts[2], '億', true)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(ts[1], ts[1], '億', false)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(to[0], to[1], '口', false)}</td>
-                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ts[0])};">${tNote}</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid #2a2e39;">
-                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">自營</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(ds[0], ds[0], '億', false)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(ds[1], ds[1], '億', false)}</td>
-                    <td style="padding:9px 10px; text-align:right;">${renderDual(do_[0], do_[1], '口', false)}</td>
-                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ds[0])};">${dNote}</td>
-                  </tr>
-                  <tr style="background:rgba(30,34,45,0.65);">
-                    <td style="padding:9px 10px; color:#ffd54f; font-weight:bold; font-size:15px;">融資(大盤)</td>
-                    <td style="padding:9px 10px; text-align:right;">
-                      <span style="color:#ffffff; font-size:16px; font-weight:bold;">${Number(m[0]).toLocaleString()}億</span>
-                      <span style="color:${getCol(m[1])}; font-size:13px;">(${fmtYi(m[1])})</span>
-                    </td>
-                    <td style="padding:9px 10px; text-align:right; color:#64748b; font-size:13px;">僅計上市大盤</td>
-                    <td style="padding:9px 10px; text-align:right;">
-                      <span style="color:#9db2bf; font-size:12.5px;">20日</span>
-                      <span style="color:${getCol(m[2])}; font-size:15px; font-weight:bold;">${fmtYi(m[2])}</span>
-                    </td>
-                    <td style="padding:9px 10px; text-align:right;">
-                      <span style="color:${rateCol}; font-size:16px; font-weight:bold;">${rate.toFixed(1)}%</span>
-                      <span style="color:${rateCol}; font-size:13px;">(${rateNote})</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; color:#d1d4dc; line-height:1.45; flex-wrap:wrap;">
-              <div style="flex:1; min-width:240px;">📊 <b>綜合判讀：</b>${c1.summary || ''}</div>
-              <div style="color:#00e5ff; font-weight:bold; white-space:nowrap;">120日宏觀位階：${c1.rank_120d || (row.r ? row.r + '%' : '--')}</div>
-            </div>
-          `;
+          const targetD = window.lastClickedChartDate || '';
+          const activeRec = (targetD && typeof aiHistoryMap !== 'undefined' && aiHistoryMap.has(targetD))
+            ? aiHistoryMap.get(targetD)
+            : aiStruct;
+          bodyEl.innerHTML = window.buildChipsMatrixHtml(targetD, activeRec);
         }
 
         // 2. 多尺度 Z-Score（簡易畫風能量柱狀圖）
@@ -2038,43 +2081,33 @@ ${JSON.stringify(simSummary)}`;
           }
           renderTabContent();
         } 
-        // 3. 若該日尚無 AI 評論 -> 在控制台顯示該日硬數據摘要 ＋「⚡ 發動該日評論並寫入」按鈕
-        else {
-          let hardPreviewHtml = '';
-          if (r) {
-            const [fTwse = 0, fTpex = 0] = r.f_s || [];
-            const [fOi = 0, fOiChg = 0] = r.f_o || [];
-            const [tTwse = 0, tTpex = 0] = r.t_s || [];
-            const [mBal = 0, mChg1d = 0, , mMaint = 160] = r.m || [];
-            const e935 = r.etf_935 || [];
-            const e981a = r.etf_981a || [];
-            const t935 = TURN_TEXT[String(e935[3])] || TURN_TEXT["0"];
-            const t981a = TURN_TEXT[String(e981a[3])] || TURN_TEXT["0"];
-
-            hardPreviewHtml = `
-              <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px; background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:8px 10px; margin-bottom:10px; font-size:12px; text-align:left; font-variant-numeric:tabular-nums;">
-                <div>📌 <b>外資現/期：</b>上市 ${fTwse}億 / 上櫃 ${fTpex}億 ｜ 期貨 ${fOi.toLocaleString()}口 (${fOiChg >= 0 ? '+' : ''}${fOiChg})</div>
-                <div>📌 <b>投信/融資：</b>上市 ${tTwse}億 / 上櫃 ${tTpex}億 ｜ 融資 ${mBal}億 (${mChg1d >= 0 ? '+' : ''}${mChg1d}億) 維持率 ${mMaint}%</div>
-                <div>🎯 <b>00935 (${e935[0] || '--'}元)：</b><span style="color:${t935.color}; font-weight:bold;">${t935.label}</span> (回撤 ${e935[2] || 0}%)</div>
-                <div>🎯 <b>00981A (${e981a[0] || '--'}元)：</b><span style="color:${t981a.color}; font-weight:bold;">${t981a.label}</span> (回撤 ${e981a[2] || 0}%)</div>
-              </div>`;
+        // 2. 若 ai_history.json / localStorage 已有該日 AI 評論 -> 立即切換成完整 1~6 號策略看板！
+        if (aiRecord && (aiRecord['1_chips'] || aiRecord['4_allocation'])) {
+          window.aiStruct = window.normalizeAiStruct(aiRecord, dateStr);
+          const al = window.aiStruct['4_allocation'] || {};
+          window.aiRecommendedAlloc = {
+            fund: Number(al.fund ?? 25),
+            etf_00935: Number(al.etf_00935 ?? 25),
+            bond_00865B: Number(al.bond_00865B ?? 25),
+            cash: Number(al.cash ?? 25)
+          };
+          window.allocState = { ...window.aiRecommendedAlloc };
+          // 若目前停留在 tab7(即時推演) 或 tab8(回看)，自動切回 tab1(籌碼與位階) 顯示該日分析
+          if (currentTab === 'tab7' || currentTab === 'tab8') {
+            currentTab = 'tab1';
+            tabBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === 'tab1'));
           }
-
-          bodyEl.innerHTML = `
-            <div style="padding:8px 4px; text-align:center;">
-              ${hardPreviewHtml}
-              <div style="color:#9db2bf; font-size:12.5px; margin-bottom:8px;">
-                📅 <b>${dateStr}</b> 尚未寫入 AI 量化策略評論
-              </div>
-              <button type="button" id="btn-trigger-ai-${dateStr}"
-                      onclick="triggerAiReviewAndSave('${dateStr}')"
-                      style="background:#2962ff; color:#fff; border:none; padding:7px 16px; border-radius:5px; font-weight:bold; cursor:pointer; font-size:12.5px;">
-                ⚡ 發動該日評論並寫入
-              </button>
-            </div>`;
+          renderTabContent();
+        }
+        // 3. 若該日尚無 AI 評論 -> 渲染完全相同的五欄滿版大字表格，並在右側合併格放置「⚡ 發動該日評論並寫入」按鈕
+        else {
+          if (currentTab !== 'tab1') {
+            currentTab = 'tab1';
+            tabBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === 'tab1'));
+          }
+          bodyEl.innerHTML = window.buildChipsMatrixHtml(dateStr, null);
         }
       };
-
 
       
       fetch('./commentary.json?t=' + Date.now())
