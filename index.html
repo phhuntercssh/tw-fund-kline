@@ -1174,66 +1174,118 @@ ${JSON.stringify(pitPayload)}`;
       };
 
   
-
-
   
-      // 依據過去 60 日真實淨值走勢，計算個別基金對 00935 與加權指數的連動敏感度 + 5日超額動能
-      window.estimateFundIntradayChange = function(fundName, chg00935, chgTwii) {
+      // 依據過去 60 日真實淨值走勢，以「00935 + 台積電(2330) + 加權指數」三因子多元迴歸精準預估當日漲跌幅
+      window.estimateFundIntradayChange = function(fundName, chg00935, chgTwii, chg2330) {
         if (!rawData || !rawData.funds || !rawData.benchmarks) {
-          return ((chg00935 + chgTwii) / 2) * 0.95;
+          return ((Number(chg00935) || 0) * 0.65 + (Number(chgTwii) || 0) * 0.35);
         }
+
         const fMap = rawData.funds[fundName] || {};
         const b935 = rawData.benchmarks['00935'] || {};
+        const b2330 = rawData.benchmarks['台積電(2330)'] || {};
         const bTwii = rawData.benchmarks['加權指數'] || {};
 
-        const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-        const dates = Object.keys(fMap)
-          .filter(d => d < todayIso && b935[d] && bTwii[d])
-          .sort()
+        // 取得基準指數最新兩日漲跌幅（自動防呆：若呼叫端傳入 0 或未傳入，直接從 benchmarks 計算）
+        const getLatestBenchRetPct = (bObj) => {
+          const bDates = Object.keys(bObj).sort();
+          if (bDates.length < 2) return 0;
+          const p0 = bObj[bDates[bDates.length - 2]];
+          const p1 = bObj[bDates[bDates.length - 1]];
+          return (p0 > 0) ? ((p1 / p0 - 1) * 100) : 0;
+        };
+
+        // 判斷傳入單位為「百分比(如 -7.72)」或「小數(如 -0.0772)」，統一轉為百分比計算
+        const raw935 = (typeof chg00935 === 'number' && Math.abs(chg00935) > 1e-6) ? chg00935 : getLatestBenchRetPct(b935);
+        const rawTwii = (typeof chgTwii === 'number' && Math.abs(chgTwii) > 1e-6) ? chgTwii : getLatestBenchRetPct(bTwii);
+        const raw2330 = (typeof chg2330 === 'number' && Math.abs(chg2330) > 1e-6) ? chg2330 : getLatestBenchRetPct(b2330);
+
+        const isDecimalInput = (Math.abs(raw935) < 0.25 && Math.abs(rawTwii) < 0.25 && Math.abs(getLatestBenchRetPct(b935)) > 0.5);
+        const r935Now = isDecimalInput ? raw935 * 100 : raw935;
+        const rTwiiNow = isDecimalInput ? rawTwii * 100 : rawTwii;
+        const r2330Now = isDecimalInput ? raw2330 * 100 : raw2330;
+
+        // 篩選過去 60 個三者皆有收盤價的歷史交易日
+        const fDates = Object.keys(fMap).sort();
+        const latestFundDate = fDates[fDates.length - 1] || '';
+        const histDates = fDates
+          .filter(d => d <= latestFundDate && b935[d] && b2330[d] && bTwii[d])
           .slice(-61);
 
-        if (dates.length < 15) {
-          return ((chg00935 + chgTwii) / 2) * 0.95;
+        if (histDates.length < 20) {
+          const fallbackPct = 0.60 * r935Now + 0.15 * r2330Now + 0.25 * rTwiiNow;
+          return isDecimalInput ? (fallbackPct / 100) : fallbackPct;
         }
 
-        const rF = [], r9 = [], rT = [];
-        for (let i = 1; i < dates.length; i++) {
-          const d0 = dates[i - 1], d1 = dates[i];
-          rF.push(fMap[d1] / fMap[d0] - 1);
-          r9.push(b935[d1] / b935[d0] - 1);
-          rT.push(bTwii[d1] / bTwii[d0] - 1);
+        // 建立三因子日報酬矩陣 X = [r935, r2330, rTwii] 與目標向量 Y = [rFund]
+        const X = [], Y = [];
+        for (let i = 1; i < histDates.length; i++) {
+          const d0 = histDates[i - 1], d1 = histDates[i];
+          if (fMap[d0] > 0 && b935[d0] > 0 && b2330[d0] > 0 && bTwii[d0] > 0) {
+            Y.push((fMap[d1] / fMap[d0] - 1) * 100);
+            X.push([
+              (b935[d1] / b935[d0] - 1) * 100,
+              (b2330[d1] / b2330[d0] - 1) * 100,
+              (bTwii[d1] / bTwii[d0] - 1) * 100
+            ]);
+          }
         }
 
-        const calcStats = (arr) => {
-          const m = arr.reduce((a, b) => a + b, 0) / arr.length;
-          const v = arr.reduce((a, b) => a + (b - m) ** 2, 0) / arr.length;
-          return { mean: m, std: Math.sqrt(v) };
-        };
-        const calcCorr = (a, b, sa, sb) => {
-          if (sa.std < 1e-9 || sb.std < 1e-9) return 0.5;
-          let cov = 0;
-          for (let i = 0; i < a.length; i++) cov += (a[i] - sa.mean) * (b[i] - sb.mean);
-          return Math.max(0.05, (cov / a.length) / (sa.std * sb.std));
-        };
+        // 3x3 正規方程組 (X^T X + lambda*I) * beta = X^T Y（加入微幅 Ridge 正則化防止共線性）
+        const XtX = [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]];
+        const XtY =;
+        for (let i = 0; i < X.length; i++) {
+          for (let r = 0; r < 3; r++) {
+            XtY[r] += X[i][r] * Y[i];
+            for (let c = 0; c < 3; c++) {
+              XtX[r][c] += X[i][r] * X[i][c];
+            }
+          }
+        }
 
-        const sF = calcStats(rF), s9 = calcStats(r9), sT = calcStats(rT);
-        const corr9 = calcCorr(rF, r9, sF, s9);
-        const corrT = calcCorr(rF, rT, sF, sT);
+        // 高斯消去法求解 3x3 聯立方程式
+        const aug = XtX.map((row, idx) => [...row, XtY[idx]]);
+        for (let i = 0; i < 3; i++) {
+          let maxRow = i;
+          for (let k = i + 1; k < 3; k++) {
+            if (Math.abs(aug[k][i]) > Math.abs(aug[maxRow][i])) maxRow = k;
+          }
+          [aug[i], aug[maxRow]] = [aug[maxRow], aug[i]];
+          if (Math.abs(aug[i][i]) < 1e-9) continue;
+          for (let k = i + 1; k < 3; k++) {
+            const factor = aug[k][i] / aug[i][i];
+            for (let j = i; j < 4; j++) aug[k][j] -= factor * aug[i][j];
+          }
+        }
+        const betas = [0.60, 0.15, 0.25];
+        for (let i = 2; i >= 0; i--) {
+          if (Math.abs(aug[i][i]) > 1e-9) {
+            let sum = aug[i][3];
+            for (let j = i + 1; j < 3; j++) sum -= aug[i][j] * betas[j];
+            betas[i] = sum / aug[i][i];
+          }
+        }
 
-        const w9 = corr9 / (corr9 + corrT);
-        const wT = corrT / (corr9 + corrT);
+        // 限制總曝險 Beta 合理區間 (0.65 ~ 1.45)，避免極端值過擬合
+        const betaSum = betas[0] + betas[1] + betas[2];
+        let [b0, b1, b2] = betas;
+        if (betaSum < 0.65 || betaSum > 1.45 || b0 < -0.3 || b2 < -0.3) {
+          b0 = 0.60; b1 = 0.15; b2 = 0.25;
+        }
 
-        const rBench = r9.map((v, idx) => w9 * v + wT * rT[idx]);
-        const sB = calcStats(rBench);
-        let covFB = 0;
-        for (let i = 0; i < rF.length; i++) covFB += (rF[i] - sF.mean) * (rBench[i] - sB.mean);
-        const beta = sB.std > 1e-9 ? Math.max(0.6, Math.min(1.4, (covFB / rF.length) / (sB.std ** 2))) : 0.95;
+        // 計算近 5 日平均超額報酬 (Alpha 動能微調，權重 15% 避免蓋過當日大盤方向)
+        let alphaSum = 0;
+        const tailN = Math.min(5, X.length);
+        for (let i = X.length - tailN; i < X.length; i++) {
+          const pred = b0 * X[i][0] + b1 * X[i][1] + b2 * X[i][2];
+          alphaSum += (Y[i] - pred);
+        }
+        const avgAlpha = (alphaSum / tailN) * 0.15;
 
-        const recentAlphas = rF.slice(-5).map((v, idx) => v - rBench.slice(-5)[idx]);
-        const avgAlpha5d = recentAlphas.reduce((a, b) => a + b, 0) / recentAlphas.length;
-
-        return (w9 * chg00935 + wT * chgTwii) * beta + (avgAlpha5d * 0.3);
+        const estPct = (b0 * r935Now + b1 * r2330Now + b2 * rTwiiNow) + avgAlpha;
+        return isDecimalInput ? (estPct / 100) : estPct;
       };
+
 
   
       window.runIntradaySimulation = async function() {
