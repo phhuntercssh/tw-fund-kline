@@ -469,17 +469,6 @@ async function initQuantDataEngine() {
       // 保存盤後正式版資料，方便隨時一鍵還原
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
       let officialBackupStruct = null;
-      // 自動讀取 market_raw.json 供籌碼大字表格與歷史回看使用
-      window.marketRawCache = window.marketRawCache || null;
-      fetch('market_raw.json?t=' + Date.now())
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          if (d) {
-            window.marketRawCache = d;
-            if (currentTab === 'tab1') renderTabContent();
-          }
-        })
-        .catch(() => {});
   
       window.autoPrefillMarketData = async function(forceRefresh = false) {
         const hintEl = document.getElementById('sim-data-hint');
@@ -1587,17 +1576,36 @@ ${JSON.stringify(simSummary)}`;
 
       // 記憶盤中輸入數值（切換分頁不再清空）
         if (currentTab === 'tab1') {
+          if (!window.marketRawCache) {
+            if (!window._fetchingMarketRaw) {
+              window._fetchingMarketRaw = true;
+              fetch('market_raw.json?t=' + Date.now())
+                .then(r => r.ok ? r.json() : null)
+                .then(d => {
+                  window._fetchingMarketRaw = false;
+                  if (d) {
+                    window.marketRawCache = d;
+                    renderTabContent();
+                  }
+                })
+                .catch(() => { window._fetchingMarketRaw = false; });
+            }
+          }
           const c1 = aiStruct['1_chips'] || {};
-          const rawMap = window.marketRawCache || window.marketRawData || window.marketRaw || {};
+          const rawMap = window.marketRawCache || {};
           const rawKeys = Object.keys(rawMap).sort();
 
-          // 優先匹配目前 AI 報告的基準日（支援最新盤後與 AI回看 切換的歷史日期）
+          // 找出最新一筆「已結算有效籌碼」的日期（避免今日剛收盤尚未入庫時顯示全 0）
+          const validKeys = rawKeys.filter(k => {
+            const it = rawMap[k];
+            return it && Array.isArray(it.m) && it.m[0] > 100;
+          });
           const metaEl = document.getElementById('ai-panel-meta');
           const metaMatch = metaEl ? (metaEl.textContent || '').match(/20\d{2}-\d{2}-\d{2}/) : null;
-          const aiDate = (metaMatch && rawMap[metaMatch[0]]) ? metaMatch[0] : (window.currentAIMarketDate || '');
-          const targetD = (aiDate && rawMap[aiDate])
+          const aiDate = (metaMatch && rawMap[metaMatch[0]]) ? metaMatch[0] : '';
+          const targetD = (aiDate && rawMap[aiDate] && rawMap[aiDate].m && rawMap[aiDate].m[0] > 100)
             ? aiDate
-            : (rawKeys.length ? rawKeys[rawKeys.length - 1] : '');
+            : (validKeys.length ? validKeys[validKeys.length - 1] : (rawKeys[rawKeys.length - 1] || ''));
           const row = rawMap[targetD] || {};
 
           const RED = '#ff5252';   // 紅色增加 / 買超 / 偏多
