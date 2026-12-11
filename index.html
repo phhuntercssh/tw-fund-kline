@@ -3417,37 +3417,35 @@ function renderAiConsolePanel(dateStr) {
 }
 
 // ==========================================
-// 4. 點擊「⚡ 發動該日評論並寫入」的統一橋接函式
+// 統一橋接：四圖區點擊「⚡ 發動該日評論並寫入」直接調用 runHistoricalDayAI
 // ==========================================
-async function triggerAiReviewAndSave(dateStr) {
+window.triggerAiReviewAndSave = async function(dateStr) {
   const btn = document.getElementById(`btn-trigger-ai-${dateStr}`);
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = "⏳ 正在讀取該日真實籌碼並呼叫 AI...";
+    btn.innerHTML = `⏳ 正在讀取 ${dateStr} 真實籌碼並發動 AI...`;
   }
 
-  // 同步更新【AI回看】的日期輸入框
-  const dateInput = document.getElementById('hist-target-date');
-  if (dateInput) dateInput.value = dateStr;
+  try {
+    // 1. 直接呼叫您已經寫好且具備硬數據錨點的 runHistoricalDayAI
+    await window.runHistoricalDayAI(dateStr);
 
-  if (typeof window.runHistoricalDayAI === "function") {
-    try {
-      await window.runHistoricalDayAI(dateStr);
-      // 生成並寫入完成後，若游標仍停留在同一天，立刻刷新控制台顯示 AI 評論
-      if (currentHoverDate === dateStr) {
-        renderAiConsolePanel(dateStr);
-      }
-    } catch (err) {
-      console.error("發動該日評論失敗:", err);
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = "⚡ 發動該日評論並寫入（重試）";
+    // 2. 檢查是否已成功寫入 aiHistoryMap，若成功則立即更新控制台與歷史清單
+    if (aiHistoryMap.has(dateStr)) {
+      renderAiConsolePanel(dateStr);
+      // 同步刷新上方 1~6 號視覺化模組（若您希望同時切換主看板）
+      if (typeof window.applyHistoryDayToView === "function") {
+        await window.applyHistoryDayToView(dateStr);
       }
     }
-  } else {
-    alert("找不到 window.runHistoricalDayAI 函式，請確認該函式已載入！");
+  } catch (err) {
+    console.error("發動該日評論失敗:", err);
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = "⚡ 發動該日評論並寫入（重試）";
+    }
   }
-}
+};
 
 
   // 2. 將純數字組裝成「強制引用硬數據字串」，餵給 AI 時絕對不會變成模糊空話
