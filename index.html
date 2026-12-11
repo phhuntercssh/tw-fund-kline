@@ -1186,24 +1186,34 @@ ${JSON.stringify(pitPayload)}`;
         const b2330 = rawData.benchmarks['台積電(2330)'] || {};
         const bTwii = rawData.benchmarks['加權指數'] || {};
 
-        // 取得基準指數最新兩日漲跌幅（自動防呆：若呼叫端傳入 0 或未傳入，直接從 benchmarks 計算）
+        // 取得基準指數最新兩日漲跌幅（百分比，例如 -7.72 代表 -7.72%）
         const getLatestBenchRetPct = (bObj) => {
           const bDates = Object.keys(bObj).sort();
           if (bDates.length < 2) return 0;
-          const p0 = bObj[bDates[bDates.length - 2]];
-          const p1 = bObj[bDates[bDates.length - 1]];
+          const p0 = Number(bObj[bDates[bDates.length - 2]]);
+          const p1 = Number(bObj[bDates[bDates.length - 1]]);
           return (p0 > 0) ? ((p1 / p0 - 1) * 100) : 0;
         };
 
-        // 判斷傳入單位為「百分比(如 -7.72)」或「小數(如 -0.0772)」，統一轉為百分比計算
-        const raw935 = (typeof chg00935 === 'number' && Math.abs(chg00935) > 1e-6) ? chg00935 : getLatestBenchRetPct(b935);
-        const rawTwii = (typeof chgTwii === 'number' && Math.abs(chgTwii) > 1e-6) ? chgTwii : getLatestBenchRetPct(bTwii);
-        const raw2330 = (typeof chg2330 === 'number' && Math.abs(chg2330) > 1e-6) ? chg2330 : getLatestBenchRetPct(b2330);
+        const bench935Pct = getLatestBenchRetPct(b935);
+        const benchTwiiPct = getLatestBenchRetPct(bTwii);
+        const bench2330Pct = getLatestBenchRetPct(b2330);
 
-        const isDecimalInput = (Math.abs(raw935) < 0.25 && Math.abs(rawTwii) < 0.25 && Math.abs(getLatestBenchRetPct(b935)) > 0.5);
-        const r935Now = isDecimalInput ? raw935 * 100 : raw935;
-        const rTwiiNow = isDecimalInput ? rawTwii * 100 : rawTwii;
-        const r2330Now = isDecimalInput ? raw2330 * 100 : raw2330;
+        const hasArg935 = (typeof chg00935 === 'number' && Number.isFinite(chg00935) && Math.abs(chg00935) > 1e-7);
+        const hasArgTwii = (typeof chgTwii === 'number' && Number.isFinite(chgTwii) && Math.abs(chgTwii) > 1e-7);
+        const hasArg2330 = (typeof chg2330 === 'number' && Number.isFinite(chg2330) && Math.abs(chg2330) > 1e-7);
+
+        // 精準偵測呼叫端傳入的是「小數(-0.0772)」還是「百分比(-7.72)」
+        let isDecimalInput = false;
+        if (hasArg935 && Math.abs(bench935Pct) > 0.05) {
+          isDecimalInput = (Math.abs(chg00935 / bench935Pct) < 0.05);
+        } else if (hasArgTwii && Math.abs(benchTwiiPct) > 0.05) {
+          isDecimalInput = (Math.abs(chgTwii / benchTwiiPct) < 0.05);
+        }
+
+        const r935Now = hasArg935 ? (isDecimalInput ? chg00935 * 100 : chg00935) : bench935Pct;
+        const rTwiiNow = hasArgTwii ? (isDecimalInput ? chgTwii * 100 : chgTwii) : benchTwiiPct;
+        const r2330Now = hasArg2330 ? (isDecimalInput ? chg2330 * 100 : chg2330) : bench2330Pct;
 
         // 篩選過去 60 個三者皆有收盤價的歷史交易日
         const fDates = Object.keys(fMap).sort();
@@ -1231,9 +1241,9 @@ ${JSON.stringify(pitPayload)}`;
           }
         }
 
-        // 3x3 正規方程組 (X^T X + lambda*I) * beta = X^T Y（加入微幅 Ridge 正則化防止共線性）
+        // 3x3 正規方程組 (X^T X + lambda*I) * beta = X^T Y
         const XtX = [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]];
-        const XtY = [0, 0, 0];
+        const XtY =;
         for (let i = 0; i < X.length; i++) {
           for (let r = 0; r < 3; r++) {
             XtY[r] += X[i][r] * Y[i];
@@ -1273,7 +1283,7 @@ ${JSON.stringify(pitPayload)}`;
           b0 = 0.60; b1 = 0.15; b2 = 0.25;
         }
 
-        // 計算近 5 日平均超額報酬 (Alpha 動能微調，權重 15% 避免蓋過當日大盤方向)
+        // 計算近 5 日平均超額報酬 (Alpha 動能微調，權重 15%)
         let alphaSum = 0;
         const tailN = Math.min(5, X.length);
         for (let i = X.length - tailN; i < X.length; i++) {
@@ -1285,6 +1295,7 @@ ${JSON.stringify(pitPayload)}`;
         const estPct = (b0 * r935Now + b1 * r2330Now + b2 * rTwiiNow) + avgAlpha;
         return isDecimalInput ? (estPct / 100) : estPct;
       };
+
 
 
   
