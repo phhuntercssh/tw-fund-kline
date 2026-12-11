@@ -1175,10 +1175,11 @@ ${JSON.stringify(pitPayload)}`;
 
   
   
-      // 依據過去 60 日真實淨值走勢，以「00935 + 台積電(2330) + 加權指數」三因子多元迴歸精準預估當日漲跌幅
+      // 依據過去 60 日真實淨值走勢，以「00935 + 台積電(2330) + 加權指數」三因子多元迴歸精準預估當日漲跌幅（固定回傳小數，如 -0.0769 代表 -7.69%）
       window.estimateFundIntradayChange = function(fundName, chg00935, chgTwii, chg2330) {
         if (!rawData || !rawData.funds || !rawData.benchmarks) {
-          return ((Number(chg00935) || 0) * 0.65 + (Number(chgTwii) || 0) * 0.35);
+          const fallback = ((Number(chg00935) || 0) * 0.65 + (Number(chgTwii) || 0) * 0.35);
+          return Math.abs(fallback) > 0.3 ? (fallback / 100) : fallback;
         }
 
         const fMap = rawData.funds[fundName] || {};
@@ -1186,34 +1187,26 @@ ${JSON.stringify(pitPayload)}`;
         const b2330 = rawData.benchmarks['台積電(2330)'] || {};
         const bTwii = rawData.benchmarks['加權指數'] || {};
 
-        // 取得基準指數最新兩日漲跌幅（百分比，例如 -7.72 代表 -7.72%）
-        const getLatestBenchRetPct = (bObj) => {
+        // 取得基準指數最新兩日漲跌幅（標準小數，例如 -0.0772 代表 -7.72%）
+        const getLatestBenchRetDec = (bObj) => {
           const bDates = Object.keys(bObj).sort();
           if (bDates.length < 2) return 0;
           const p0 = Number(bObj[bDates[bDates.length - 2]]);
           const p1 = Number(bObj[bDates[bDates.length - 1]]);
-          return (p0 > 0) ? ((p1 / p0 - 1) * 100) : 0;
+          return (p0 > 0) ? (p1 / p0 - 1) : 0;
         };
 
-        const bench935Pct = getLatestBenchRetPct(b935);
-        const benchTwiiPct = getLatestBenchRetPct(bTwii);
-        const bench2330Pct = getLatestBenchRetPct(b2330);
+        // 統一將輸入參數正規化為「小數格式」（若傳入 -7.72 則自動除以 100 變 -0.0772）
+        const toDecimal = (argVal, benchDec) => {
+          if (typeof argVal === 'number' && Number.isFinite(argVal) && Math.abs(argVal) > 1e-7) {
+            return Math.abs(argVal) > 0.35 ? (argVal / 100) : argVal;
+          }
+          return benchDec;
+        };
 
-        const hasArg935 = (typeof chg00935 === 'number' && Number.isFinite(chg00935) && Math.abs(chg00935) > 1e-7);
-        const hasArgTwii = (typeof chgTwii === 'number' && Number.isFinite(chgTwii) && Math.abs(chgTwii) > 1e-7);
-        const hasArg2330 = (typeof chg2330 === 'number' && Number.isFinite(chg2330) && Math.abs(chg2330) > 1e-7);
-
-        // 精準偵測呼叫端傳入的是「小數(-0.0772)」還是「百分比(-7.72)」
-        let isDecimalInput = false;
-        if (hasArg935 && Math.abs(bench935Pct) > 0.05) {
-          isDecimalInput = (Math.abs(chg00935 / bench935Pct) < 0.05);
-        } else if (hasArgTwii && Math.abs(benchTwiiPct) > 0.05) {
-          isDecimalInput = (Math.abs(chgTwii / benchTwiiPct) < 0.05);
-        }
-
-        const r935Now = hasArg935 ? (isDecimalInput ? chg00935 * 100 : chg00935) : bench935Pct;
-        const rTwiiNow = hasArgTwii ? (isDecimalInput ? chgTwii * 100 : chgTwii) : benchTwiiPct;
-        const r2330Now = hasArg2330 ? (isDecimalInput ? chg2330 * 100 : chg2330) : bench2330Pct;
+        const r935Now = toDecimal(chg00935, getLatestBenchRetDec(b935));
+        const rTwiiNow = toDecimal(chgTwii, getLatestBenchRetDec(bTwii));
+        const r2330Now = toDecimal(chg2330, getLatestBenchRetDec(b2330));
 
         // 篩選過去 60 個三者皆有收盤價的歷史交易日
         const fDates = Object.keys(fMap).sort();
@@ -1223,26 +1216,25 @@ ${JSON.stringify(pitPayload)}`;
           .slice(-61);
 
         if (histDates.length < 20) {
-          const fallbackPct = 0.60 * r935Now + 0.15 * r2330Now + 0.25 * rTwiiNow;
-          return isDecimalInput ? (fallbackPct / 100) : fallbackPct;
+          return 0.60 * r935Now + 0.15 * r2330Now + 0.25 * rTwiiNow;
         }
 
-        // 建立三因子日報酬矩陣 X = [r935, r2330, rTwii] 與目標向量 Y = [rFund]
+        // 建立三因子日報酬矩陣 X = [r935, r2330, rTwii] 與目標向量 Y = [rFund]（全部為小數）
         const X = [], Y = [];
         for (let i = 1; i < histDates.length; i++) {
           const d0 = histDates[i - 1], d1 = histDates[i];
           if (fMap[d0] > 0 && b935[d0] > 0 && b2330[d0] > 0 && bTwii[d0] > 0) {
-            Y.push((fMap[d1] / fMap[d0] - 1) * 100);
+            Y.push(fMap[d1] / fMap[d0] - 1);
             X.push([
-              (b935[d1] / b935[d0] - 1) * 100,
-              (b2330[d1] / b2330[d0] - 1) * 100,
-              (bTwii[d1] / bTwii[d0] - 1) * 100
+              b935[d1] / b935[d0] - 1,
+              b2330[d1] / b2330[d0] - 1,
+              bTwii[d1] / bTwii[d0] - 1
             ]);
           }
         }
 
         // 3x3 正規方程組 (X^T X + lambda*I) * beta = X^T Y
-        const XtX = [[1e-4, 0, 0], [0, 1e-4, 0], [0, 0, 1e-4]];
+        const XtX = [[1e-6, 0, 0], [0, 1e-6, 0], [0, 0, 1e-6]];
         const XtY = new Array(3).fill(0);
         for (let i = 0; i < X.length; i++) {
           for (let r = 0; r < 3; r++) {
@@ -1261,7 +1253,7 @@ ${JSON.stringify(pitPayload)}`;
             if (Math.abs(aug[k][i]) > Math.abs(aug[maxRow][i])) maxRow = k;
           }
           [aug[i], aug[maxRow]] = [aug[maxRow], aug[i]];
-          if (Math.abs(aug[i][i]) < 1e-9) continue;
+          if (Math.abs(aug[i][i]) < 1e-11) continue;
           for (let k = i + 1; k < 3; k++) {
             const factor = aug[k][i] / aug[i][i];
             for (let j = i; j < 4; j++) aug[k][j] -= factor * aug[i][j];
@@ -1269,14 +1261,14 @@ ${JSON.stringify(pitPayload)}`;
         }
         const betas = [0.60, 0.15, 0.25];
         for (let i = 2; i >= 0; i--) {
-          if (Math.abs(aug[i][i]) > 1e-9) {
+          if (Math.abs(aug[i][i]) > 1e-11) {
             let sum = aug[i][3];
             for (let j = i + 1; j < 3; j++) sum -= aug[i][j] * betas[j];
             betas[i] = sum / aug[i][i];
           }
         }
 
-        // 限制總曝險 Beta 合理區間 (0.65 ~ 1.45)，避免極端值過擬合
+        // 限制總曝險 Beta 合理區間 (0.65 ~ 1.45)
         const betaSum = betas[0] + betas[1] + betas[2];
         let [b0, b1, b2] = betas;
         if (betaSum < 0.65 || betaSum > 1.45 || b0 < -0.3 || b2 < -0.3) {
@@ -1292,8 +1284,8 @@ ${JSON.stringify(pitPayload)}`;
         }
         const avgAlpha = (alphaSum / tailN) * 0.15;
 
-        const estPct = (b0 * r935Now + b1 * r2330Now + b2 * rTwiiNow) + avgAlpha;
-        return isDecimalInput ? (estPct / 100) : estPct;
+        // 固定回傳小數格式（例如 -0.0769 代表 -7.69%）
+        return (b0 * r935Now + b1 * r2330Now + b2 * rTwiiNow) + avgAlpha;
       };
 
 
