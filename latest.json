@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11 11:00:07 CST",
+  "updated_at": "2026-12-11 11:29:14 CST",
   "latest_market_date": "2026-12-11",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -874,7 +874,7 @@
     },
     "00935 ÷ 00865B": {
       "latest_date": "2026-12-11",
-      "rank_120d_pct": 6.7,
+      "rank_120d_pct": 6.6,
       "z15_seq": [
         -1.34,
         -2.2,
