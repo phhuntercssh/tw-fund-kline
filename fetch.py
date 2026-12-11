@@ -121,6 +121,138 @@ def append_daily_ai_history(
   with open(history_path, "w", encoding="utf-8") as f:
     json.dump(hist, f, ensure_ascii=False, indent=2)
 
+
+# ==========================================
+# SITCA 投信投顧公會淨值查詢與缺口回補
+# ==========================================
+def parse_aspnet_hidden(html):
+  fields = {}
+  for m in re.finditer(r'<input[^>]+type=["\']hidden["\'][^>]*>', html, re.I):
+    tag = m.group(0)
+    name_m = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
+    val_m = re.search(r'value=["\']([^"\']*)["\']', tag, re.I)
+    if name_m:
+      fields[name_m.group(1)] = val_m.group(1) if val_m else ""
+  return fields
+
+
+def init_sitca_session(session):
+  url = build_url(
+      "https://www." + "sitca.org.tw",
+      ["ROC", "Industry", "IN2106.aspx"],
+      "pid=IN2213_02",
+  )
+  r_get = session.get(url, headers=HEADERS, timeout=25)
+  r_get.raise_for_status()
+  r_get.encoding = "utf-8"
+  return url, parse_aspnet_hidden(r_get.text)
+
+
+def query_sitca_single_day(
+    session, url, hidden_fields, corp_id, target_dt, code_to_name
+):
+  """嚴格鎖定 SITCA 表格固定欄位位置，並解析實際淨值日期避免誤寫未更新的舊值"""
+  d_compact = target_dt.strftime("%Y%m%d")
+  d_iso = target_dt.strftime("%Y-%m-%d")
+
+  post_data = dict(hidden_fields)
+  post_data["ctl00$ContentPlaceHolder1$txtQ_Date"] = d_compact
+  post_data["ctl00$ContentPlaceHolder1$ddlQ_Comid"] = corp_id
+  post_data["ctl00$ContentPlaceHolder1$BtnQuery"] = "查詢"
+
+  found_navs = {}
+  for attempt in range(2):
+    try:
+      r_post = session.post(
+          url, data=post_data, headers={**HEADERS, "Referer": url}, timeout=25
+      )
+      if r_post.status_code != 200:
+        time.sleep(1)
+        continue
+      r_post.encoding = "utf-8"
+
+      new_hidden = parse_aspnet_hidden(r_post.text)
+      if new_hidden:
+        hidden_fields = new_hidden
+
+      rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r_post.text, re.S | re.I)
+      for row_html in rows:
+        cells = [
+            re.sub(r"<[^>]+>", "", c).strip()
+            for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row_html, re.S | re.I)
+        ]
+        if len(cells) < 8:
+          continue
+
+        actual_date_iso = d_iso
+        for c_txt in cells:
+          m_slash = re.search(r"(20\d{2})[/\-](\d{2})[/\-](\d{2})", c_txt)
+          if m_slash:
+            actual_date_iso = (
+                f"{m_slash.group(1)}-{m_slash.group(2)}-{m_slash.group(3)}"
+            )
+            break
+          m_comp = re.fullmatch(r"(20\d{2})(\d{2})(\d{2})", c_txt)
+          if m_comp:
+            actual_date_iso = (
+                f"{m_comp.group(1)}-{m_comp.group(2)}-{m_comp.group(3)}"
+            )
+            break
+
+        it = iter(cells)
+        _col0 = next(it)
+        row_corp = next(it)
+        _col2 = next(it)
+        row_code = next(it)
+        _col4 = next(it)
+        _col5 = next(it)
+        row_curr = next(it)
+        row_nav_str = next(it).replace(",", "")
+
+        if (
+            row_corp == corp_id
+            and row_code in code_to_name
+            and row_curr == "TWD"
+        ):
+          try:
+            val = float(row_nav_str)
+            f_name = code_to_name[row_code]
+            cfg = FUNDS[f_name]
+            if cfg["min_nav"] <= val <= cfg["max_nav"]:
+              found_navs[f_name] = (actual_date_iso, round(val, 4))
+          except ValueError:
+            pass
+      break
+    except Exception as e:
+      if attempt == 0:
+        time.sleep(1.5)
+      else:
+        print(f"    [SITCA異常 {corp_id} {d_iso}] {e}", flush=True)
+
+  return found_navs, hidden_fields
+
+
+def find_missing_gaps(corp_funds_map, valid_trading_dates):
+  """精準比對台股加權指數真實交易日，只抓真正漏掉的開市日（自動排除週末、春節與國定假日）"""
+  if not valid_trading_dates:
+    return []
+  trading_set = sorted(d for d in valid_trading_dates if d >= START_DATE)
+  missing_dates = set()
+
+  for f_name, records in corp_funds_map.items():
+    if not records:
+      missing_dates.update(trading_set[-60:])
+      continue
+    earliest_d = min(records.keys())
+    for d in trading_set:
+      if d >= earliest_d and d not in records:
+        missing_dates.add(d)
+
+  return sorted(missing_dates, reverse=True)
+
+
+
+
 # ==========================================
 # 程式框 2 / 8：淨值異常資料清洗與 data.json 存檔
 # ==========================================
