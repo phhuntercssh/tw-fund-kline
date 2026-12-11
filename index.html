@@ -469,7 +469,18 @@ async function initQuantDataEngine() {
       // 保存盤後正式版資料，方便隨時一鍵還原
       let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '', lastRunHtml: '' };
       let officialBackupStruct = null;
-
+      // 自動讀取 market_raw.json 供籌碼大字表格與歷史回看使用
+      window.marketRawCache = window.marketRawCache || null;
+      fetch('market_raw.json?t=' + Date.now())
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          if (d) {
+            window.marketRawCache = d;
+            if (currentTab === 'tab1') renderTabContent();
+          }
+        })
+        .catch(() => {});
+  
       window.autoPrefillMarketData = async function(forceRefresh = false) {
         const hintEl = document.getElementById('sim-data-hint');
         const fillInputs = (msg) => {
@@ -1575,142 +1586,115 @@ ${JSON.stringify(simSummary)}`;
       window.aiRecommendedAlloc = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
 
       // 記憶盤中輸入數值（切換分頁不再清空）
-      let simInputCache = { twii: '', p2330: '', p00935: '', p00865b: '', note: '', sourceHint: '' };
-
-
-      const tabBtns = document.querySelectorAll('.ai-nav-btn');
-      tabBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          tabBtns.forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          currentTab = btn.getAttribute('data-tab');
-          renderTabContent();
-        });
-      });
-
-      // 四按鈕限制增減邏輯（總和恆等於 100%，單項介於 0% ~ 100%）
-      window.adjustAlloc = function(targetKey, delta) {
-        const currentVal = allocState[targetKey];
-        if (delta > 0 && currentVal >= 100) return;
-        if (delta < 0 && currentVal <= 0) return;
-
-        // 尋找可吸收反向變動的緩衝池順序（優先動用 00865B -> 定存 -> 00935 -> 主動基金）
-        const priorityPool = ['bond_00865B', 'cash', 'etf_00935', 'fund'].filter(k => k !== targetKey);
-        let remaining = delta;
-
-        if (delta > 0) {
-          // 增加 targetKey，需從其他項目扣除
-          for (const k of priorityPool) {
-            const canTake = Math.min(allocState[k], remaining);
-            allocState[k] -= canTake;
-            allocState[targetKey] += canTake;
-            remaining -= canTake;
-            if (remaining === 0) break;
-          }
-        } else {
-          // 減少 targetKey，將釋出資金優先補回 00865B
-          const giveBack = Math.min(currentVal, Math.abs(delta));
-          allocState[targetKey] -= giveBack;
-          allocState['bond_00865B'] += giveBack;
-        }
-        renderTabContent();
-      };
-
-      window.resetAlloc = function(mode) {
-        if (mode === 'ai') {
-          allocState = { ...aiRecommendedAlloc };
-        } else {
-          allocState = { fund: 25, etf_00935: 25, bond_00865B: 25, cash: 25 };
-        }
-        renderTabContent();
-      };
-
-      function renderTabContent() {
-        const bodyEl = document.getElementById('ai-tab-body');
-        if (!aiStruct) return;
-
-        // 1. 籌碼與位階（完整區分上市/上櫃三大法人現貨 + 上市/上櫃融資與維持率 + 期貨未平倉）
         if (currentTab === 'tab1') {
-          const c = aiStruct['1_chips'] || {};
-          const chipsMap = rawData?.chips_daily || {};
-          const chipDates = Object.keys(chipsMap).sort();
+          const c1 = aiStruct['1_chips'] || {};
+          const rawMap = window.marketRawCache || window.marketRawData || window.marketRaw || {};
+          const rawKeys = Object.keys(rawMap).sort();
 
-          // 優先順序：歷史回看選定日 > 圖表點擊日 > chips_daily 最新交易日
-          const badgeDate = document.getElementById('sim-mode-badge')?.textContent?.match(/20\d{2}-\d{2}-\d{2}/)?.[0];
-          const targetChipDate = (badgeDate && chipsMap[badgeDate])
-            ? badgeDate
-            : ((window.lastClickedChartDate && chipsMap[window.lastClickedChartDate])
-              ? window.lastClickedChartDate
-              : (chipDates.length ? chipDates[chipDates.length - 1] : ''));
-          const cd = chipsMap[targetChipDate] || {};
+          // 優先匹配目前 AI 報告的基準日（支援最新盤後與 AI回看 切換的歷史日期）
+          const metaEl = document.getElementById('ai-panel-meta');
+          const metaMatch = metaEl ? (metaEl.textContent || '').match(/20\d{2}-\d{2}-\d{2}/) : null;
+          const aiDate = (metaMatch && rawMap[metaMatch[0]]) ? metaMatch[0] : (window.currentAIMarketDate || '');
+          const targetD = (aiDate && rawMap[aiDate])
+            ? aiDate
+            : (rawKeys.length ? rawKeys[rawKeys.length - 1] : '');
+          const row = rawMap[targetD] || {};
 
-          // 取得前一日籌碼以計算期貨單日增減
-          const curIdx = chipDates.indexOf(targetChipDate);
-          const prevCd = (curIdx > 0) ? (chipsMap[chipDates[curIdx - 1]] || {}) : {};
+          const RED = '#ff5252';   // 紅色增加 / 買超 / 偏多
+          const GREEN = '#00e676'; // 綠色減少 / 賣超 / 偏空
+          const GRAY = '#9db2bf';
 
-          const fmtB = (v) => {
-            if (typeof v !== 'number') return '--';
-            const col = v > 0 ? '#ef5350' : (v < 0 ? '#00e676' : '#cfd8dc');
-            return `<b style="color:${col};">${v > 0 ? '+' : ''}${v.toFixed(1)}億</b>`;
+          const getCol = (v) => (v > 0 ? RED : (v < 0 ? GREEN : GRAY));
+          const fmtYi = (v) => (v === 0 ? '0.0億' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}億`);
+          const fmtKou = (v) => (v === 0 ? '0口' : `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}口`);
+
+          const renderDual = (mainVal, subVal, unitMain, isStreak = false) => {
+            const mTxt = unitMain === '億' ? fmtYi(mainVal) : fmtKou(mainVal);
+            let sTxt = '';
+            if (isStreak) {
+              sTxt = subVal !== 0 ? `(連${subVal > 0 ? '買' + subVal : '賣' + Math.abs(subVal)}日)` : '(平)';
+            } else {
+              sTxt = unitMain === '億' ? `(${fmtYi(subVal)})` : `(${fmtKou(subVal)})`;
+            }
+            return `<span style="color:${getCol(mainVal)}; font-size:16px; font-weight:bold;">${mTxt}</span> <span style="color:${getCol(subVal)}; font-size:13px;">${sTxt}</span>`;
           };
 
-          const fmtDiff = (v) => {
-            if (typeof v !== 'number') return '--';
-            const col = v > 0 ? '#ef5350' : (v < 0 ? '#00e676' : '#cfd8dc');
-            return `<span style="color:${col}; font-weight:bold;">${v > 0 ? '+' : ''}${v.toFixed(1)}億</span>`;
-          };
+          const fs = row.f_s || new Array(3).fill(0);
+          const fo = row.f_o || new Array(2).fill(0);
+          const ts = row.t_s || new Array(3).fill(0);
+          const to = row.t_o || new Array(2).fill(0);
+          const ds = row.d_s || new Array(2).fill(0);
+          const do_ = row.d_o || new Array(2).fill(0);
+          const m = row.m || [0, 0, 0, 160.0];
 
-          const spotBarHtml = targetChipDate ? `
-            <div style="background:#131722; border:1px solid #2a2e39; border-radius:5px; padding:6px 10px; margin-bottom:8px; font-size:12px; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
-              <span style="color:#ffd54f; font-weight:bold;">📊 現貨三大法人 (${targetChipDate})：</span>
-              <span>上市外資 ${fmtB(cd['上市_外資買賣超_億'])} ｜ 投信 ${fmtB(cd['上市_投信買賣超_億'])} ｜ 自營 ${fmtB(cd['上市_自營商買賣超_億'])}</span>
-              <span style="color:#787b86;">|</span>
-              <span>上櫃外資 ${fmtB(cd['上櫃_外資買賣超_億'])} ｜ 投信 ${fmtB(cd['上櫃_投信買賣超_億'])} ｜ 自營 ${fmtB(cd['上櫃_自營商買賣超_億'])}</span>
-            </div>` : '';
+          const fNote = fo[1] >= 3000 ? '期貨大減空/補多' : (fo[1] <= -3000 ? '期貨大增空單' : (fs[0] > 0 ? '現貨偏多買超' : (fs[0] < 0 ? '現貨調節賣超' : '觀望')));
+          const tNote = ts[2] >= 3 ? `連買${ts[2]}日護盤` : (ts[2] <= -3 ? `連賣${Math.abs(ts[2])}日結帳` : (ts[0] > 0 ? '內資小幅加碼' : (ts[0] < 0 ? '內資小幅調節' : '持平')));
+          const dNote = ds[0] >= 30 ? '權證避險追買' : (ds[0] <= -30 ? '避險賣壓湧現' : '短線避險操作');
 
-          // 外資與投信台指期未平倉（優先用 chips_daily 精準數據，無則用 AI 摘要文字）
-          let foreignOiHtml = c.foreign_oi || '--';
-          if (typeof cd['台指期_外資淨未平倉_口'] === 'number') {
-            const fOi = cd['台指期_外資淨未平倉_口'];
-            const fChg = typeof prevCd['台指期_外資淨未平倉_口'] === 'number' ? (fOi - prevCd['台指期_外資淨未平倉_口']) : 0;
-            foreignOiHtml = `${fOi.toLocaleString()}口 (${fChg >= 0 ? '+' : ''}${fChg.toLocaleString()})`;
-          }
-
-          let trustOiHtml = c.trust_oi || '--';
-          if (typeof cd['台指期_投信淨未平倉_口'] === 'number') {
-            const tOi = cd['台指期_投信淨未平倉_口'];
-            const tChg = typeof prevCd['台指期_投信淨未平倉_口'] === 'number' ? (tOi - prevCd['台指期_投信淨未平倉_口']) : 0;
-            trustOiHtml = `${tOi.toLocaleString()}口 (${tChg >= 0 ? '+' : ''}${tChg.toLocaleString()})`;
-          }
-
-          // 上市 / 上櫃融資餘額、單日增減與融資維持率
-          let marginHtml = c.margin || '--';
-          if (typeof cd['上市融資餘額_億'] === 'number' && cd['上市融資餘額_億'] > 100) {
-            const twseM = cd['上市融資餘額_億'].toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-            const twseDiff = fmtDiff(cd['上市融資增減_億']);
-            const tpexM = (typeof cd['上櫃融資餘額_億'] === 'number')
-              ? cd['上櫃融資餘額_億'].toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-              : '--';
-            const tpexDiff = fmtDiff(cd['上櫃融資增減_億']);
-            const maintBadge = (typeof cd['大盤融資維持率_%'] === 'number')
-              ? `<span style="color:${cd['大盤融資維持率_%'] < 145 ? '#ff5252' : '#00e676'}; font-weight:bold;">維持率 ${cd['大盤融資維持率_%']}%</span>`
-              : '';
-            marginHtml = `
-              <div style="font-size:12px; line-height:1.45; font-weight:normal;">
-                <div>上市：<b>${twseM}億</b> (${twseDiff})</div>
-                <div>上櫃：<b>${tpexM}億</b> (${tpexDiff}) ${maintBadge ? '｜ ' + maintBadge : ''}</div>
-              </div>`;
-          }
+          const rate = Number(m[3] || 160.0);
+          let rateCol = '#ffffff', rateNote = '水位健康';
+          if (rate < 140) { rateCol = GREEN; rateNote = '斷頭追繳警戒'; }
+          else if (rate < 150) { rateCol = GREEN; rateNote = '浮額清洗中'; }
+          else if (rate > 172) { rateCol = RED; rateNote = '槓桿偏熱'; }
 
           bodyEl.innerHTML = `
-            <div style="margin-bottom:8px; color:#e0e3eb;">📌 <strong>籌碼總評：</strong>${c.summary || '--'}</div>
-            ${spotBarHtml}
-            <div class="ai-metric-grid">
-              <div class="ai-metric-card"><div class="ai-metric-label">外資台指期淨未平倉</div><div class="ai-metric-val">${foreignOiHtml}</div></div>
-              <div class="ai-metric-card"><div class="ai-metric-label">投信台指期淨未平倉</div><div class="ai-metric-val" style="color:#4dabf7;">${trustOiHtml}</div></div>
-              <div class="ai-metric-card"><div class="ai-metric-label">上市 / 上櫃融資水位與維持率</div><div class="ai-metric-val" style="color:#ff8a65;">${marginHtml}</div></div>
-              <div class="ai-metric-card"><div class="ai-metric-label">120日宏觀位階百分位</div><div class="ai-metric-val" style="color:#00e676;">${c.rank_120d || '--'}</div></div>
-            </div>`;
+            <div style="width:100%; overflow-x:auto; margin-bottom:8px;">
+              <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
+                <thead>
+                  <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf; font-size:13px;">
+                    <th style="padding:8px 10px; text-align:left; width:16%;">類別 (${targetD ? targetD.slice(5) : '最新'})</th>
+                    <th style="padding:8px 10px; text-align:right; width:22%;">上市 (增減)</th>
+                    <th style="padding:8px 10px; text-align:right; width:20%;">上櫃 (增減)</th>
+                    <th style="padding:8px 10px; text-align:right; width:22%;">期貨 (增減)</th>
+                    <th style="padding:8px 10px; text-align:right; width:20%;">維持率 (評論)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style="border-bottom:1px solid #2a2e39;">
+                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">外資</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(fs[0], fs[2], '億', true)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(fs[1], fs[1], '億', false)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(fo[0], fo[1], '口', false)}</td>
+                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(fo[1] || fs[0])};">${fNote}</td>
+                  </tr>
+                  <tr style="border-bottom:1px solid #2a2e39;">
+                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">投信</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(ts[0], ts[2], '億', true)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(ts[1], ts[1], '億', false)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(to[0], to[1], '口', false)}</td>
+                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ts[0])};">${tNote}</td>
+                  </tr>
+                  <tr style="border-bottom:1px solid #2a2e39;">
+                    <td style="padding:9px 10px; color:#ffffff; font-weight:bold; font-size:15px;">自營</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(ds[0], ds[0], '億', false)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(ds[1], ds[1], '億', false)}</td>
+                    <td style="padding:9px 10px; text-align:right;">${renderDual(do_[0], do_[1], '口', false)}</td>
+                    <td style="padding:9px 10px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ds[0])};">${dNote}</td>
+                  </tr>
+                  <tr style="background:rgba(30,34,45,0.65);">
+                    <td style="padding:9px 10px; color:#ffd54f; font-weight:bold; font-size:15px;">融資(大盤)</td>
+                    <td style="padding:9px 10px; text-align:right;">
+                      <span style="color:#ffffff; font-size:16px; font-weight:bold;">${Number(m[0]).toLocaleString()}億</span>
+                      <span style="color:${getCol(m[1])}; font-size:13px;">(${fmtYi(m[1])})</span>
+                    </td>
+                    <td style="padding:9px 10px; text-align:right; color:#64748b; font-size:13px;">僅計上市大盤</td>
+                    <td style="padding:9px 10px; text-align:right;">
+                      <span style="color:#9db2bf; font-size:12.5px;">20日</span>
+                      <span style="color:${getCol(m[2])}; font-size:15px; font-weight:bold;">${fmtYi(m[2])}</span>
+                    </td>
+                    <td style="padding:9px 10px; text-align:right;">
+                      <span style="color:${rateCol}; font-size:16px; font-weight:bold;">${rate.toFixed(1)}%</span>
+                      <span style="color:${rateCol}; font-size:13px;">(${rateNote})</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; color:#d1d4dc; line-height:1.45; flex-wrap:wrap;">
+              <div style="flex:1; min-width:240px;">📊 <b>綜合判讀：</b>${c1.summary || ''}</div>
+              <div style="color:#00e5ff; font-weight:bold; white-space:nowrap;">120日宏觀位階：${c1.rank_120d || (row.r ? row.r + '%' : '--')}</div>
+            </div>
+          `;
         }
 
         // 2. 多尺度 Z-Score（簡易畫風能量柱狀圖）
