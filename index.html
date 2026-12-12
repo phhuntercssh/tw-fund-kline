@@ -1751,83 +1751,81 @@ ${JSON.stringify(simSummary)}`;
           ? c1.rank_120d.replace('位於近120日宏觀位階之', '').replace('區間', '')
           : `${rankVal.toFixed(1)}% + ${rankDesc}`;
 
-        // 群組緊湊內嵌 Grid（三個數字緊密靠攏、垂直100%等寬對齊，且兩側自然留白）
-        const spotGridCols = '76px 68px 84px';
-        const futGridCols  = '88px 72px 80px';
-        const cellAlign    = 'text-align:right; font-size:14.5px; font-weight:bold; white-space:nowrap;';
+        // 響應式等比內嵌 Grid（使用 fr 比例自適應欄寬 + min-width 保護，手機橫放與桌機 100% 零重疊）
+        const spotGridCols = '1fr 0.85fr 1.1fr';
+        const futGridCols  = '1.15fr 0.95fr 1fr';
+        const cellAlign    = 'text-align:right; font-size:14px; font-weight:bold; white-space:nowrap;';
 
         const renderSpotGroup = (v1, v2, v3, c1, c2, c3) => `
-          <div style="display:inline-grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center;">
+          <div style="display:grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center; width:100%;">
             <span style="${cellAlign} color:${c1};">${v1}</span>
             <span style="${cellAlign} color:${c2};">${v2}</span>
             <span style="${cellAlign} color:${c3};">${v3}</span>
           </div>`;
 
         const renderFutGroup = (v1, v2, v3, c1, c2, c3) => `
-          <div style="display:inline-grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center;">
+          <div style="display:grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center; width:100%;">
             <span style="${cellAlign} color:${c1};">${v1}</span>
             <span style="${cellAlign} color:${c2};">${v2}</span>
             <span style="${cellAlign} color:${c3};">${v3}</span>
           </div>`;
 
-        const tdWrap = 'padding:5px 12px; text-align:center; white-space:nowrap;';
+        const tdWrap = 'padding:5px 8px; white-space:nowrap;';
 
         return `
-          <div style="width:100%; overflow-x:auto;">
-            <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
+          <div style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+            <table style="width:100%; min-width:860px; border-collapse:collapse; table-layout:fixed; background:#131722; border:1px solid #2a2e39; border-radius:6px; overflow:hidden; font-variant-numeric:tabular-nums;">
               <thead>
                 <tr style="background:#1e222d; border-bottom:1px solid #2a2e39; color:#9db2bf;">
-                  <th style="padding:5px 6px; text-align:left; width:8.5%; font-size:13px; color:#ffd54f;">${slashDate}</th>
-                  <th style="padding:5px 12px; text-align:center; width:25%; font-size:13px; font-weight:bold;">
-                    <div style="display:inline-grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center;">
+                  <th style="padding:5px 6px; text-align:left; width:9.5%; font-size:13px; color:#ffd54f; white-space:nowrap;">${slashDate}</th>
+                  <th style="padding:5px 8px; width:24%; font-size:13px; font-weight:bold;">
+                    <div style="display:grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center; width:100%;">
                       <span style="text-align:right; color:#e0e3eb;">上市</span>
                       <span style="grid-column:span 2; text-align:right; color:#788996; font-weight:normal;">(增減, 波段)</span>
                     </div>
                   </th>
-                  <th style="padding:5px 12px; text-align:center; width:26%; font-size:13px; font-weight:bold; border-left:1px solid rgba(255,255,255,0.08);">
-                    <div style="display:inline-grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center;">
+                  <th style="padding:5px 8px; width:25.5%; font-size:13px; font-weight:bold; border-left:1px solid rgba(255,255,255,0.08);">
+                    <div style="display:grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center; width:100%;">
                       <span style="text-align:right; color:#e0e3eb;">期貨</span>
                       <span style="grid-column:span 2; text-align:right; color:#788996; font-weight:normal;">(增減, 波段)</span>
                     </div>
                   </th>
-                  <th style="padding:5px 8px; text-align:right; width:12.5%; font-size:13px; font-weight:bold; white-space:nowrap; border-left:1px solid rgba(255,255,255,0.08);">維持率 (評論)</th>
-                  <th style="padding:5px 9px; text-align:left; width:28%; font-size:13px; border-left:1px solid #2a2e39;">綜合判讀</th>
+                  <th style="padding:5px 8px; text-align:right; width:13.5%; font-size:13px; font-weight:bold; white-space:nowrap; border-left:1px solid rgba(255,255,255,0.08);">維持率 (評論)</th>
+                  <th style="padding:5px 9px; text-align:left; width:27.5%; font-size:13px; border-left:1px solid #2a2e39;">綜合判讀</th>
                 </tr>
               </thead>
               <tbody>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14.5px;">外資</td>
+                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14px; white-space:nowrap;">外資</td>
                   <td style="${tdWrap}">${renderSpotGroup(fmtYi(fs.at(0)), fmtStreak(fs.at(2)), fmtYi(fSpotBand), getCol(fs.at(0)), getCol(fs.at(2)), getCol(fSpotBand))}</td>
                   <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">${renderFutGroup(fmtKou(fo.at(0)), fmtKou(fo.at(1)), fmtKou(fFutBand), getCol(fo.at(0)), getCol(fo.at(1)), getCol(fFutBand))}</td>
-                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(fo.at(1) || fs.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${fNote}</td>
+                  <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(fo.at(1) || fs.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${fNote}</td>
                   <td rowspan="3" style="padding:5px 9px; vertical-align:middle; border-left:1px solid #2a2e39; background:rgba(19,23,34,0.65);">${rightSummaryHtml}</td>
                 </tr>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14.5px;">投信</td>
+                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14px; white-space:nowrap;">投信</td>
                   <td style="${tdWrap}">${renderSpotGroup(fmtYi(ts.at(0)), fmtStreak(ts.at(2)), fmtYi(tSpotBand), getCol(ts.at(0)), getCol(ts.at(2)), getCol(tSpotBand))}</td>
                   <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">${renderFutGroup(fmtKou(to.at(0)), fmtKou(to.at(1)), fmtKou(tFutBand), getCol(to.at(0)), getCol(to.at(1)), getCol(tFutBand))}</td>
-                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ts.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${tNote}</td>
+                  <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ts.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${tNote}</td>
                 </tr>
                 <tr style="border-bottom:1px solid #2a2e39;">
-                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14.5px;">自營</td>
+                  <td style="padding:5px 6px; color:#ffffff; font-weight:bold; font-size:14px; white-space:nowrap;">自營</td>
                   <td style="${tdWrap}">${renderSpotGroup(fmtYi(ds.at(0)), fmtStreak(dStreak), fmtYi(dSpotBand), getCol(ds.at(0)), getCol(dStreak), getCol(dSpotBand))}</td>
                   <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">${renderFutGroup(fmtKou(do_.at(0)), fmtKou(do_.at(1)), fmtKou(dFutBand), getCol(do_.at(0)), getCol(do_.at(1)), getCol(dFutBand))}</td>
-                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${getCol(ds.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${dNote}</td>
+                  <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ds.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${dNote}</td>
                 </tr>
                 <tr style="background:rgba(30,34,45,0.65);">
-                  <td style="padding:5px 6px; color:#ffd54f; font-weight:bold; font-size:14.5px;">融資(大盤)</td>
+                  <td style="padding:5px 6px; color:#ffd54f; font-weight:bold; font-size:14px; white-space:nowrap;">融資(大盤)</td>
                   <td style="${tdWrap}">${renderSpotGroup(`${Number(m.at(0)).toLocaleString()}億`, fmtYi(m.at(1)), fmtYi(m.at(2)), '#ffffff', getCol(m.at(1)), getCol(m.at(2)))}</td>
                   <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
-                    <div style="display:inline-grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center;">
-                      <span style="grid-column:span 3; text-align:right; font-size:14px; font-weight:bold;">
-                        <span style="color:#9db2bf; font-size:13px;">20日融資：</span><span style="color:${getCol(m.at(2))};">${fmtYi(m.at(2))}</span>
-                      </span>
+                    <div style="text-align:right; font-size:13.5px; font-weight:bold; white-space:nowrap;">
+                      <span style="color:#9db2bf; font-size:12.5px;">20日融資：</span><span style="color:${getCol(m.at(2))};">${fmtYi(m.at(2))}</span>
                     </div>
                   </td>
-                  <td style="padding:5px 6px; text-align:right; font-size:13.5px; font-weight:bold; color:${rateCol}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">
+                  <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${rateCol}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">
                     ${rate.toFixed(1)}% (${rateNote})
                   </td>
-                  <td style="padding:5px 9px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff; white-space:nowrap;">
+                  <td style="padding:5px 9px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                     120日宏觀：${rankText}
                   </td>
                 </tr>
