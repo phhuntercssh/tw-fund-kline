@@ -1,11 +1,16 @@
 {
-  "updated_at": "2026-12-12 10:22:49 CST",
+  "updated_at": "2026-12-12 10:34:36 CST",
   "latest_market_date": "2026-12-11",
   "baseline_allocation": {
     "主動式基金": 25,
     "00935": 25,
     "00865B": 25,
     "台幣定存": 25
+  },
+  "real_zscore_averages": {
+    "z15_avg": -0.17,
+    "z40_avg": -0.64,
+    "z60_avg": -1.01
   },
   "z_scores_multi_horizon": {
     "野村台灣運籌 ÷ 00935": {
@@ -1149,9 +1154,9 @@
         "twse_foreign_b": -501.88,
         "twse_trust_b": -97.16,
         "twse_dealer_b": -108.5,
-        "tpex_foreign_b": 0,
-        "tpex_trust_b": 0,
-        "tpex_dealer_b": 0
+        "tpex_foreign_b": 0.0,
+        "tpex_trust_b": 0.0,
+        "tpex_dealer_b": 0.0
       }
     ],
     "futures_tx_20d": [
