@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-11 18:18:46 CST",
+  "updated_at": "2026-12-12 08:53:34 CST",
   "latest_market_date": "2026-12-11",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -1121,7 +1121,7 @@
       {
         "date": "2026-12-11",
         "twse_foreign_b": -501.88,
-        "twse_trust_b": -97.52,
+        "twse_trust_b": -97.16,
         "twse_dealer_b": -108.5,
         "tpex_foreign_b": 0,
         "tpex_trust_b": 0,
@@ -1470,16 +1470,16 @@
       },
       {
         "date": "2026-12-11",
-        "twse_margin_b": 0,
-        "twse_margin_diff_b": 0,
+        "twse_margin_b": 4238.24,
+        "twse_margin_diff_b": -95.79,
         "tpex_margin_b": 0,
         "tpex_margin_diff_b": 0,
-        "maint_ratio_pct": null
+        "maint_ratio_pct": 139.4
       }
     ],
     "margin_60d_summary": {
       "twse_margin_60d_max_billion": 6533.3,
-      "twse_margin_from_60d_high_chg": -2199.27,
+      "twse_margin_from_60d_high_chg": -2295.06,
       "tpex_margin_60d_max_billion": null,
       "tpex_margin_from_60d_high_chg": null
     }
