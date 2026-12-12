@@ -733,26 +733,10 @@ def export_market_raw_json(
   sig_935 = compute_swing_signals(p_935, rank_120d_map, "00935")
   sig_981a = compute_swing_signals(p_981a, rank_120d_map, "00981A")
 
-  # 3. 計算每日【台積電趨勢狀態】與【股債資金流向 (00935÷00865B 15日Z)】
+  # 3. 計算每日【台積電趨勢狀態】
   tsmc_dates = sorted(p_2330.keys())
   tsmc_state_map = {}
   for i, d in enumerate(tsmc_dates):
-    # 計算櫃買指數(^TWOII)單日漲跌幅 %（完美替代境外抓不到的上櫃法人買賣超）
-    prev_d = dates[i - 1] if i > 0 else None
-    otc_pct = 0.0
-    if prev_d and d in otc and prev_d in otc and otc[prev_d] > 0:
-      otc_pct = round(((otc[d] - otc[prev_d]) / otc[prev_d]) * 100, 2)
-
-    if i >= start_idx:
-      raw_out[d] = {
-          "c": round(float(twii[d]), 2),
-          "r": rank_120d_map[d],
-          "f_s": [
-              f_twse,
-              otc_pct,
-              f_streak,
-          ],
-      
     if i >= 20:
       ma20 = sum(p_2330[x] for x in tsmc_dates[i - 19 : i + 1]) / 20
       prev_ma20 = sum(p_2330[x] for x in tsmc_dates[i - 22 : i - 2]) / 20
@@ -763,7 +747,7 @@ def export_market_raw_json(
           else (-1 if (cur < ma20 and ma20 < prev_ma20) else 0)
       )
 
-  # 計算比率序列的 15日 Z-Score 輔助函式（3日EMA平滑 + 60日均線防塌陷錨定）
+  # 4. 計算比率序列的 15日 Z-Score（3日EMA平滑 + 60日均線防塌陷錨定）
   def get_daily_z15_map(series_a, series_b, ema_span=3):
     cd = sorted(set(series_a.keys()) & set(series_b.keys()))
     rats = [
@@ -798,6 +782,7 @@ def export_market_raw_json(
       get_daily_z15_map(merged_all.get(fn, {}), p_935) for fn in FUNDS
   ]
 
+  # 5. 彙整每日籌碼、技術與四維度指標寫入 market_raw.json
   f_streak, t_streak = 0, 0
   raw_out = {}
   start_idx = max(0, len(dates) - keep_days)
@@ -817,7 +802,6 @@ def export_market_raw_json(
         else ((t_streak - 1 if t_streak < 0 else -1) if t_twse < 0 else 0)
     )
 
-    # 計算櫃買指數(^TWOII)單日漲跌幅 %（替代境外抓不到的上櫃三大法人買賣超）
     prev_d = dates[i - 1] if i > 0 else None
     otc_pct = 0.0
     if prev_d and d in otc and prev_d in otc and otc[prev_d] > 0:
@@ -830,7 +814,6 @@ def export_market_raw_json(
         round(m_bal - m_20_bal, 1) if (m_bal > 0 and m_20_bal > 0) else 0.0
     )
 
-    # 計算當日四檔主動基金平均 15日 Z-Score
     f_z_vals = [zm[d] for zm in fund_z15_maps if d in zm]
     avg_fund_z15 = round(sum(f_z_vals) / len(f_z_vals), 2) if f_z_vals else 0.0
 
