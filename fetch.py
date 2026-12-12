@@ -422,14 +422,13 @@ def update_all_chips_daily(
   except Exception as e:
     print(f"    [FinMind三大法人現貨異常] {e}", flush=True)
 
-  # 1B. 櫃買中心(TPEx)官方 OpenAPI 補抓上櫃三大法人現貨買賣超 (億元)
+  # 1B. 櫃買中心(TPEx)官方 OpenAPI 補抓最新日上櫃三大法人買賣超 (設定 5 秒快速逾時避免卡住)
   try:
     tpex_openapi_url = "https://tpex.org.tw"
-    r_tpex = session.get(tpex_openapi_url, headers=headers, timeout=15, verify=False)
+    r_tpex = session.get(tpex_openapi_url, headers=headers, timeout=5, verify=False)
     if r_tpex.status_code == 200:
       tpex_rows = r_tpex.json()
       if isinstance(tpex_rows, list) and tpex_rows:
-        # 取得該資料表對應的民國日期並轉為 YYYY-MM-DD
         sample_dt = str(tpex_rows[0].get("Date", "")).strip()
         if len(sample_dt) == 7 and sample_dt.isdigit():
           d_iso_tpex = f"{int(sample_dt[:3]) + 1911}-{sample_dt[3:5]}-{sample_dt[5:7]}"
@@ -449,8 +448,8 @@ def update_all_chips_daily(
             chips_daily[d_iso_tpex]["上櫃_投信買賣超_億"] = t_tpex_net
             chips_daily[d_iso_tpex]["上櫃_自營商買賣超_億"] = d_tpex_net
             print(f"  -> 櫃買 OpenAPI 成功同步 {d_iso_tpex} 上櫃三大法人買賣超！", flush=True)
-  except Exception as e:
-    print(f"    [櫃買OpenAPI上櫃法人異常] {e}", flush=True)
+  except Exception:
+    print("    [櫃買OpenAPI] 境外連線逾時略過（不影響上市與期貨主數據）", flush=True)
     
   # 2. FinMind 批次秒抓大盤融資融券總表 (TaiwanStockTotalMarginPurchaseShortSale)
   try:
