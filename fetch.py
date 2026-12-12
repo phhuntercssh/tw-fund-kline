@@ -1282,7 +1282,6 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
       benchmarks_out=benchmarks_out,
   )
 
-
   try:
     from google import genai
 
@@ -1292,22 +1291,22 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
 {raw_anchor_text}
-請綜合上述【強制引用硬數據基準】、【近 30 日 Z-Score 序列】、【60日/120日宏觀位階百分位】以及【前 3 個交易日歷史配置紀錄】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown ```json 標記或額外文字），包含以下 6 個鍵值，且 1_chips 的四個數值欄位必須完整帶出上述具體數字與增減口數：
+請綜合上述【強制引用硬數據基準】、【近 30 日 Z-Score 序列】、【60日/120日宏觀位階百分位】以及【前 3 個交易日歷史配置紀錄】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown 標記或額外文字），包含以下 6 個鍵值，且 1_chips 的四個數值欄位必須完整帶出上述具體數字與增減口數：
 
 {{
   "1_chips": {{
-    "summary": "<請根據今日數據撰寫約50字實質籌碼與波段結論，嚴禁照抄此說明文字>",
+    "summary": "請根據今日數據撰寫約50字實質籌碼與波段結論，嚴禁照抄此說明",
     "foreign_oi": "必須含具體數字：外資上市 ±XX.X億（連買賣X日），櫃買指數 ±X.XX%；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
     "trust_oi": "必須含具體數字：投信上市 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
     "margin": "必須含具體數字：大盤融資餘額X,XXX.X億 / 單日±XX.X億 / 波段±XXX.X億 / 融資維持率 XXX.X%",
-    "rank_120d": "必須含具體數字：XX.X% ｜ <位階區間與波段狀態描述>"
+    "rank_120d": "必須含具體數字：XX.X% ｜ 位階區間與波段狀態描述"
   }},
   "2_zscore": {{
-    "summary": "<請根據今日z15/z40/z60數值撰寫約35字多尺度轉折結論，嚴禁照抄此說明文字>",
+    "summary": "請根據今日z15/z40/z60數值撰寫約35字多尺度轉折結論，嚴禁照抄此說明",
     "z15_avg": 0.0,
     "z40_avg": 0.0,
     "z60_avg": 0.0,
-    "status": "<目前多空狀態標籤>"
+    "status": "目前多空狀態標籤"
   }},
   "3_scenarios": [
     {{"name": "低檔震盪築底", "prob": 50, "desc": "15日站穩0軸但40日仍受壓，區間反覆打底"}},
@@ -1320,7 +1319,7 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     "bond_00865B": 25,
     "cash": 25,
     "top_fund": "野村台灣運籌",
-    "reason": "<請根據今日數據與風控規則說明配置理由，嚴禁照抄範例>"
+    "reason": "請根據今日數據與風控規則說明配置理由，嚴禁照抄範例"
   }},
   "5_execution": {{
     "action_type": "觀望防守",
@@ -1333,9 +1332,9 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     "stop_loss": "15日Z-Score跌破 -1.5 且 40日Z-Score跌破 -2.0 時退回防禦配置"
   }},
   "6_advice": [
-    "觀察指標1：<請填入具體量化觀察指標>",
-    "觀察指標2：<請填入具體籌碼或維持率觀察指標>",
-    "其他建言：<請填入具體風控或資金停泊建議>"
+    "觀察指標1：請填入具體量化觀察指標",
+    "觀察指標2：請填入具體籌碼或維持率觀察指標",
+    "其他建言：請填入具體風控或資金停泊建議"
   ]
 }}
 
@@ -1382,7 +1381,6 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         "market_date": latest_date,
         "structured": structured_obj,
     }
-
     with open("commentary.json", "w", encoding="utf-8") as f:
       json.dump(commentary_payload, f, ensure_ascii=False, indent=2)
 
@@ -1395,7 +1393,9 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         flush=True,
     )
   except Exception as e:
+    import traceback
     print(f"⚠️ AI 結構化策略生成失敗: {e}", flush=True)
+    traceback.print_exc()
 
 
 def main():
