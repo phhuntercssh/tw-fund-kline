@@ -1355,12 +1355,14 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         resp = client.models.generate_content(
             model=model_name,
             contents=prompt,
+            config={"temperature": 0.0, "seed": 42},
         )
         if resp and resp.text:
           print(f"✅ 成功使用模型 {model_name} 生成結構化策略！", flush=True)
           break
       except Exception as m_err:
         print(f"⚠️ 嘗試模型 {model_name} 失敗: {m_err}", flush=True)
+
 
     if not resp or not resp.text:
       raise RuntimeError("所有備援模型皆無法取得回應")
