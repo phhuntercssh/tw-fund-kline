@@ -320,9 +320,14 @@ def fetch_twse_tpex_latest_fallback(session, d_iso):
   roc_date = f"{int(y)-1911}/{m}/{d}"
   day_res = {}
 
+  # 1. 證交所(TWSE)三大法人買賣金額統計表
   try:
-    u1 = f"https://twse.com.tw{d_compact}&type=day"
-    r1 = session.get(u1, headers=HEADERS, timeout=10, verify=False).json()
+    u1 = build_url(
+        "https://www." + "twse.com.tw",
+        ["rwd", "zh", "fund", "BFI82U"],
+        f"response=json&dayDate={d_compact}&type=day",
+    )
+    r1 = session.get(u1, headers=HEADERS, timeout=5, verify=False).json()
     if r1.get("stat") == "OK":
       for row in r1.get("data", []):
         name = str(row[0]).strip()
@@ -336,9 +341,14 @@ def fetch_twse_tpex_latest_fallback(session, d_iso):
   except Exception:
     pass
 
+  # 2. 櫃買中心(TPEx)三大法人買賣金額統計表（修正為新版 RWD 端點與 5 秒快速逾時）
   try:
-    u2 = f"https://tpex.org.tw{roc_date}"
-    r2 = session.get(u2, headers=HEADERS, timeout=10, verify=False).json()
+    u2 = build_url(
+        "https://www." + "tpex.org.tw",
+        ["www", "zh-tw", "insti", "dailyTrade"],
+        f"type=Daily&sect=EW&date={roc_date}&id=&response=json",
+    )
+    r2 = session.get(u2, headers=HEADERS, timeout=5, verify=False).json()
     tables = r2.get("tables", [])
     rows2 = tables[0].get("data", []) if tables else r2.get("aaData", [])
     for row in rows2:
@@ -353,9 +363,14 @@ def fetch_twse_tpex_latest_fallback(session, d_iso):
   except Exception:
     pass
 
+  # 3. 證交所(TWSE)信用交易融資融券彙總
   try:
-    u3 = f"https://twse.com.tw{d_compact}&selectType=MS"
-    r3 = session.get(u3, headers=HEADERS, timeout=10, verify=False).json()
+    u3 = build_url(
+        "https://www." + "twse.com.tw",
+        ["rwd", "zh", "marginTrading", "MI_MARGN"],
+        f"response=json&date={d_compact}&selectType=MS",
+    )
+    r3 = session.get(u3, headers=HEADERS, timeout=5, verify=False).json()
     tables = r3.get("tables", [])
     target_data = tables[0].get("data", []) if tables else r3.get("data", [])
     for row in target_data:
@@ -422,10 +437,13 @@ def update_all_chips_daily(
   except Exception as e:
     print(f"    [FinMind三大法人現貨異常] {e}", flush=True)
 
-  # 1B. 櫃買中心(TPEx)官方 OpenAPI 補抓最新日上櫃三大法人買賣超 (設定 5 秒快速逾時避免卡住)
+  # 1B. 櫃買中心(TPEx)官方 OpenAPI 補抓最新日上櫃三大法人買賣超
   try:
-    tpex_openapi_url = "https://tpex.org.tw"
-    r_tpex = session.get(tpex_openapi_url, headers=headers, timeout=5, verify=False)
+    tpex_openapi_url = build_url(
+        "https://www." + "tpex.org.tw",
+        ["openapi", "v1", "tpex_3insti_daily_trading"],
+    )
+    r_tpex = session.get(tpex_openapi_url, headers=headers, timeout=5, verify=False)      
     if r_tpex.status_code == 200:
       tpex_rows = r_tpex.json()
       if isinstance(tpex_rows, list) and tpex_rows:
