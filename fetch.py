@@ -709,6 +709,7 @@ def export_market_raw_json(
     merged_all, benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
 ):
   twii = benchmarks_out.get("加權指數", {})
+  otc = benchmarks_out.get("櫃買指數", {})
   p_2330 = benchmarks_out.get("台積電(2330)", {})
   p_935 = benchmarks_out.get("00935", {})
   p_981a = benchmarks_out.get("00981A", {})
@@ -736,6 +737,22 @@ def export_market_raw_json(
   tsmc_dates = sorted(p_2330.keys())
   tsmc_state_map = {}
   for i, d in enumerate(tsmc_dates):
+    # 計算櫃買指數(^TWOII)單日漲跌幅 %（完美替代境外抓不到的上櫃法人買賣超）
+    prev_d = dates[i - 1] if i > 0 else None
+    otc_pct = 0.0
+    if prev_d and d in otc and prev_d in otc and otc[prev_d] > 0:
+      otc_pct = round(((otc[d] - otc[prev_d]) / otc[prev_d]) * 100, 2)
+
+    if i >= start_idx:
+      raw_out[d] = {
+          "c": round(float(twii[d]), 2),
+          "r": rank_120d_map[d],
+          "f_s": [
+              f_twse,
+              otc_pct,
+              f_streak,
+          ],
+      
     if i >= 20:
       ma20 = sum(p_2330[x] for x in tsmc_dates[i - 19 : i + 1]) / 20
       prev_ma20 = sum(p_2330[x] for x in tsmc_dates[i - 22 : i - 2]) / 20
@@ -746,7 +763,7 @@ def export_market_raw_json(
           else (-1 if (cur < ma20 and ma20 < prev_ma20) else 0)
       )
 
-  # 計算比率序列的 15日 Z-Score 輔助函式（升級版：3日EMA平滑 + 60日均線防塌陷錨定）
+  # 計算比率序列的 15日 Z-Score 輔助函式（3日EMA平滑 + 60日均線防塌陷錨定）
   def get_daily_z15_map(series_a, series_b, ema_span=3):
     cd = sorted(set(series_a.keys()) & set(series_b.keys()))
     rats = [
@@ -776,7 +793,6 @@ def export_market_raw_json(
       )
     return z_map
 
-    
   bond_z15_map = get_daily_z15_map(p_935, p_865b)
   fund_z15_maps = [
       get_daily_z15_map(merged_all.get(fn, {}), p_935) for fn in FUNDS
@@ -801,6 +817,12 @@ def export_market_raw_json(
         else ((t_streak - 1 if t_streak < 0 else -1) if t_twse < 0 else 0)
     )
 
+    # 計算櫃買指數(^TWOII)單日漲跌幅 %（替代境外抓不到的上櫃三大法人買賣超）
+    prev_d = dates[i - 1] if i > 0 else None
+    otc_pct = 0.0
+    if prev_d and d in otc and prev_d in otc and otc[prev_d] > 0:
+      otc_pct = round(((otc[d] - otc[prev_d]) / otc[prev_d]) * 100, 2)
+
     m_bal = round(float(c.get("上市融資餘額_億", 0.0)), 1)
     prev_20_d = dates[max(0, i - 20)]
     m_20_bal = float(chips_daily.get(prev_20_d, {}).get("上市融資餘額_億", m_bal))
@@ -818,7 +840,7 @@ def export_market_raw_json(
           "r": rank_120d_map[d],
           "f_s": [
               f_twse,
-              round(float(c.get("上櫃_外資買賣超_億", 0.0)), 1),
+              otc_pct,
               f_streak,
           ],
           "f_o": [
@@ -850,7 +872,6 @@ def export_market_raw_json(
           ],
           "etf_935": sig_935.get(d, []),
           "etf_981a": sig_981a.get(d, []),
-          # [新增] 四維度高等判斷純數字指標：[四檔基金平均Z15, 股債Z15(00935÷00865B), 台積電狀態(1多/0平/-1弱)]
           "macro_4d": [
               avg_fund_z15,
               bond_z15_map.get(d, 0.0),
@@ -1135,11 +1156,11 @@ def format_raw_anchor_text(
     return f"""
 【強制引用硬數據基準（{target_date}，嚴禁省略數字或改用模糊形容詞）】
 - 加權指數表現：收盤 {r.get('c')} 點 ｜ 單日漲跌 {twii_chg_str} ｜ 120日宏觀位階百分位：{r.get('r')}%
-- 櫃買指數(中小型風向)：{otc_str}
+- 櫃買指數(中小型風向)：{otc_str}（單日漲跌幅 {fs[1]:+.2f}%）
 - 四檔主動基金單日表現：平均漲跌幅 {avg_fund_chg_str}
 - 跨資產宏觀與匯率：美元兌台幣 {fx_str} ｜ 費城半導體 {sox_str} ｜ 美債10Y殖利率 {tnx_str}
-- 外資動向：上市 {fs[0]:+.1f}億 / 上櫃 {fs[1]:+.1f}億（連買賣 {fs[2]} 日）；台指期淨未平倉 {fo[0]:+,d}口（單日增減 {fo[1]:+,d}口）
-- 投信動向：上市 {ts[0]:+.1f}億 / 上櫃 {ts[1]:+.1f}億（連買賣 {ts[2]} 日）；台指期淨未平倉 {to[0]:+,d}口（單日增減 {to[1]:+,d}口）
+- 外資動向：上市現貨 {fs[0]:+.1f}億（連買賣 {fs[2]} 日）；台指期淨未平倉 {fo[0]:+,d}口（單日增減 {fo[1]:+,d}口）
+- 投信動向：上市現貨 {ts[0]:+.1f}億（連買賣 {ts[2]} 日）；台指期淨未平倉 {to[0]:+,d}口（單日增減 {to[1]:+,d}口）
 - 大盤融資：餘額 {m[0]:,.1f}億 / 單日 {m[1]:+.1f}億 / 近20日波段 {m[2]:+.1f}億 / 融資維持率 {m[3]:.1f}%
 - 00935 波段偵測：{lbl_935}（波段漲幅 {e935[1] if len(e935)>=2 else 0}% / 高點回撤 {e935[2] if len(e935)>=3 else 0}%）
 - 00981A 波段偵測：{lbl_981a}（波段漲幅 {e981a[1] if len(e981a)>=2 else 0}% / 高點回撤 {e981a[2] if len(e981a)>=3 else 0}%）
@@ -1282,8 +1303,8 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 {{
   "1_chips": {{
     "summary": "綜合上市/上櫃外資投信買賣超、外資期貨增減口數、00935/00981A波段轉折狀態與大盤融資水位判讀",
-    "foreign_oi": "必須含具體數字：外資上市±XX億/上櫃±XX億；台指期淨未平倉±XX,XXX口（單日±X,XXX口）",
-    "trust_oi": "必須含具體數字：投信上市±XX億/上櫃±XX億；台指期淨未平倉±XX,XXX口（單日±X,XXX口）",
+    "foreign_oi": "必須含具體數字：外資上市 ±XX.X億（連買賣X日），櫃買指數 ±X.XX%；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
+    "trust_oi": "必須含具體數字：投信上市 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",    
     "margin": "必須含具體數字：大盤融資餘額X,XXX億 / 單日±XX億 / 波段±XX億 / 融資維持率 XXX.X%",
     "rank_120d": "必須含具體數字：XX.X% + 位階區間描述"
   }},
