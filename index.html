@@ -1781,13 +1781,13 @@ ${JSON.stringify(simSummary)}`;
                   <th style="padding:5px 8px; width:24%; font-size:13px; font-weight:bold;">
                     <div style="display:grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center; width:100%;">
                       <span style="text-align:right; color:#e0e3eb;">上市</span>
-                      <span style="grid-column:span 2; text-align:right; color:#788996; font-weight:normal;">(增減, 波段)</span>
+                      <span style="grid-column:span 2; text-align:justify; text-align-last:justify; color: #788996; font-weight: normal;"> (增減, 波段) </span>
                     </div>
                   </th>
                   <th style="padding:5px 8px; width:25.5%; font-size:13px; font-weight:bold; border-left:1px solid rgba(255,255,255,0.08);">
                     <div style="display:grid; grid-template-columns:${futGridCols}; gap:4px; align-items:center; width:100%;">
                       <span style="text-align:right; color:#e0e3eb;">期貨</span>
-                      <span style="grid-column:span 2; text-align:right; color:#788996; font-weight:normal;">(增減, 波段)</span>
+                      <span style="grid-column:span 2; text-align:justify; text-align-last:justify; color: #788996; font-weight: normal;"> (增減, 波段) </span>
                     </div>
                   </th>
                   <th style="padding:5px 8px; text-align:right; width:13.5%; font-size:13px; font-weight:bold; white-space:nowrap; border-left:1px solid rgba(255,255,255,0.08);">維持率 (評論)</th>
@@ -1815,7 +1815,7 @@ ${JSON.stringify(simSummary)}`;
                   <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${getCol(ds.at(0))}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">${dNote}</td>
                 </tr>
                 <tr style="background:rgba(30,34,45,0.65);">
-                  <td style="padding:5px 6px; color:#ffd54f; font-weight:bold; font-size:14px; white-space:nowrap;">融資(大盤)</td>
+                  <td style="padding:5px 6px; color:#ffd54f; font-weight:bold; font-size:14px; white-space:nowrap;">融資</td>
                   <td style="${tdWrap}">${renderSpotGroup(`${Number(m.at(0)).toLocaleString()}億`, fmtYi(m.at(1)), fmtYi(m.at(2)), '#ffffff', getCol(m.at(1)), getCol(m.at(2)))}</td>
                   <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
                     <div style="text-align:right; font-size:13.5px; font-weight:bold; white-space:nowrap;">
