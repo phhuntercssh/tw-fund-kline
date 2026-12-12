@@ -783,6 +783,9 @@ def export_market_raw_json(
   ]
 
   # 5. 彙整每日籌碼、技術與四維度指標寫入 market_raw.json
+  otc_dates = sorted(otc.keys())
+  otc_idx_map = {od: idx for idx, od in enumerate(otc_dates)}
+
   f_streak, t_streak = 0, 0
   raw_out = {}
   start_idx = max(0, len(dates) - keep_days)
@@ -802,10 +805,12 @@ def export_market_raw_json(
         else ((t_streak - 1 if t_streak < 0 else -1) if t_twse < 0 else 0)
     )
 
-    prev_d = dates[i - 1] if i > 0 else None
+    # 自動對齊櫃買指數(^TWOII)最近兩個有效交易日計算單日漲跌幅 %
     otc_pct = 0.0
-    if prev_d and d in otc and prev_d in otc and otc[prev_d] > 0:
-      otc_pct = round(((otc[d] - otc[prev_d]) / otc[prev_d]) * 100, 2)
+    if d in otc_idx_map and otc_idx_map[d] > 0:
+      prev_od = otc_dates[otc_idx_map[d] - 1]
+      if otc[prev_od] > 0:
+        otc_pct = round(((otc[d] - otc[prev_od]) / otc[prev_od]) * 100, 2)
 
     m_bal = round(float(c.get("上市融資餘額_億", 0.0)), 1)
     prev_20_d = dates[max(0, i - 20)]
