@@ -1296,10 +1296,10 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 {{
   "1_chips": {{
     "summary": "請根據今日數據撰寫約50字實質籌碼與波段結論，嚴禁照抄此說明",
-    "foreign_oi": "必須含具體數字：外資上市 ±XX.X億（連買賣X日），櫃買指數 ±X.XX%；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
-    "trust_oi": "必須含具體數字：投信上市 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
-    "margin": "必須含具體數字：大盤融資餘額X,XXX.X億 / 單日±XX.X億 / 波段±XXX.X億 / 融資維持率 XXX.X%",
-    "rank_120d": "必須含具體數字：XX.X% ｜ 位階區間與波段狀態描述"
+    "foreign_oi": "外資上市 ±XX.X億（連買賣X日），櫃買指數 ±X.XX%；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
+    "trust_oi": "投信上市 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
+    "margin": "大盤融資餘額X,XXX.X億 / 單日±XX.X億 / 波段±XXX.X億 / 融資維持率 XXX.X%",
+    "rank_120d": "XX.X% ｜ 位階區間與波段狀態描述"
   }},
   "2_zscore": {{
     "summary": "請根據今日z15/z40/z60數值撰寫約35字多尺度轉折結論，嚴禁照抄此說明",
