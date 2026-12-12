@@ -805,12 +805,16 @@ def export_market_raw_json(
         else ((t_streak - 1 if t_streak < 0 else -1) if t_twse < 0 else 0)
     )
 
-    # 自動對齊櫃買指數(^TWOII)最近兩個有效交易日計算單日漲跌幅 %
+    # 自動對齊櫃買中小(00733.TW)最近兩個有效交易日計算單日漲跌幅 %（含最新日延遲容錯）
     otc_pct = 0.0
     if d in otc_idx_map and otc_idx_map[d] > 0:
       prev_od = otc_dates[otc_idx_map[d] - 1]
       if otc[prev_od] > 0:
         otc_pct = round(((otc[d] - otc[prev_od]) / otc[prev_od]) * 100, 2)
+    elif len(otc_dates) >= 2 and otc_dates[-1] < d:
+      last_od, prev_od = otc_dates[-1], otc_dates[-2]
+      if otc[prev_od] > 0:
+        otc_pct = round(((otc[last_od] - otc[prev_od]) / otc[prev_od]) * 100, 2)
 
     m_bal = round(float(c.get("上市融資餘額_億", 0.0)), 1)
     prev_20_d = dates[max(0, i - 20)]
