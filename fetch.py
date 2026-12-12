@@ -1397,6 +1397,31 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     print(f"⚠️ AI 結構化策略生成失敗: {e}", flush=True)
     traceback.print_exc()
 
+    # 雙保險救援：若生成失敗且目前 commentary.json 為空或損毀，自動從 ai_history.json 還原最新有效策略
+    need_rescue = (not os.path.exists("commentary.json")) or (
+        os.path.getsize("commentary.json") < 50
+    )
+    if need_rescue and os.path.exists(HISTORY_FILE):
+      try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as hf:
+          hist_data = json.load(hf)
+        if hist_data:
+          fallback_d = max(hist_data.keys())
+          rescue_payload = {
+              "updated_at": tw_now,
+              "market_date": fallback_d,
+              "structured": hist_data[fallback_d],
+          }
+          with open("commentary.json", "w", encoding="utf-8") as cf:
+            json.dump(rescue_payload, cf, ensure_ascii=False, indent=2)
+          print(
+              f"🛡️ 已自動從 {HISTORY_FILE} ({fallback_d}) 救援還原 commentary.json！",
+              flush=True,
+          )
+      except Exception as re_err:
+        print(f"⚠️ 救援還原亦失敗: {re_err}", flush=True)
+
+
 
 def main():
   existing = load_existing_data()
