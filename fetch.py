@@ -1169,6 +1169,23 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
   chips_data = build_chips_snapshot_from_daily(chips_daily, days=20)
   latest_date = pairs_to_track["00935 ÷ 00865B"].get("latest_date")
 
+  # 計算四檔主動基金對 00935 的精確平均 Z-Score（杜絕 LLM 抄寫範例數字）
+  fund_pairs = [
+      pairs_to_track[f"{fn} ÷ 00935"]
+      for fn in FUNDS
+      if f"{fn} ÷ 00935" in pairs_to_track
+  ]
+
+  def _avg_z(key):
+    vals = [p[key] for p in fund_pairs if p.get(key) is not None]
+    return round(sum(vals) / len(vals), 2) if vals else 0.0
+
+  real_z_avgs = {
+      "z15_avg": _avg_z("z15_now"),
+      "z40_avg": _avg_z("z40_now"),
+      "z60_avg": _avg_z("z60_now"),
+  }
+
   full_snapshot = {
       "updated_at": tw_now,
       "latest_market_date": latest_date,
@@ -1178,9 +1195,11 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
           "00865B": 25,
           "台幣定存": 25,
       },
+      "real_zscore_averages": real_z_avgs,
       "z_scores_multi_horizon": pairs_to_track,
       "chips_and_macro": chips_data,
   }
+
   with open("latest.json", "w", encoding="utf-8") as f:
     json.dump(full_snapshot, f, ensure_ascii=False, indent=2)
   print("✅ 已產出 latest.json（多尺度 Z-Score 與上市櫃籌碼/融資完整快照）", flush=True)
@@ -1337,11 +1356,18 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     raw_txt = re.sub(r"\s*```$", "", raw_txt).strip()
     structured_obj = json.loads(raw_txt)
 
+    # 強制用 Python 精算結果覆蓋 2_zscore 數值，確保與圖表 100% 一致
+    if isinstance(structured_obj.get("2_zscore"), dict):
+      structured_obj["2_zscore"]["z15_avg"] = real_z_avgs["z15_avg"]
+      structured_obj["2_zscore"]["z40_avg"] = real_z_avgs["z40_avg"]
+      structured_obj["2_zscore"]["z60_avg"] = real_z_avgs["z60_avg"]
+
     commentary_payload = {
         "updated_at": tw_now,
         "market_date": latest_date,
         "structured": structured_obj,
     }
+
     with open("commentary.json", "w", encoding="utf-8") as f:
       json.dump(commentary_payload, f, ensure_ascii=False, indent=2)
 
