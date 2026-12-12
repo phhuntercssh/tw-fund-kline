@@ -1709,7 +1709,16 @@ ${JSON.stringify(simSummary)}`;
         else if (rate < 150) { rateCol = GREEN; rateNote = '浮額清洗中'; }
         else if (rate > 172) { rateCol = RED; rateNote = '槓桿偏熱'; }
 
-        const slashDate = targetD ? targetD.replace(/-/g, '/') : '最新日期';
+        //const slashDate = targetD ? targetD.replace(/-/g, '/') : '最新日期';
+        const slashDate = (() => {
+          if (!targetD) return '最新日期';
+          const parts = String(targetD).trim().split(/[-/]/);
+          if (parts.length === 3) {
+            return `${parts[0].slice(-2)}/${parts[1]}/${parts[2]}`;
+          }
+          return String(targetD).replace(/-/g, '/');
+        })();
+        
         const c1 = (aiRecord && aiRecord['1_chips']) ? aiRecord['1_chips'] : null;
 
         // 精煉綜合判讀文字：自動剔除與左側表格重複的法人/融資/位階句子，並在指數旁補上漲跌%
