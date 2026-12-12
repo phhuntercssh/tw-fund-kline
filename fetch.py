@@ -68,10 +68,14 @@ FUNDS = {
 
 BENCHMARKS = {
     "加權指數": "^TWII",
+    "櫃買指數": "^TWOII",
     "台積電(2330)": "2330.TW",
     "00935": "00935.TW",
     "00981A": "00981A.TW",
     "00865B": "00865B.TW",
+    "美元兌台幣": "TWD=X",
+    "費城半導體": "^SOX",
+    "美債10Y殖利率": "^TNX",
 }
 
 START_DATE = "2010-01-04"
@@ -718,20 +722,37 @@ def export_market_raw_json(
           else (-1 if (cur < ma20 and ma20 < prev_ma20) else 0)
       )
 
-  # 計算比率序列的 15日 Z-Score 輔助函式
-  def get_daily_z15_map(series_a, series_b):
+  # 計算比率序列的 15日 Z-Score 輔助函式（升級版：3日EMA平滑 + 60日均線防塌陷錨定）
+  def get_daily_z15_map(series_a, series_b, ema_span=3):
     cd = sorted(set(series_a.keys()) & set(series_b.keys()))
     rats = [
         series_a[d] / series_b[d] if series_b.get(d, 0) > 0 else 0 for d in cd
     ]
+    if not rats:
+      return {}
+    alpha = 2.0 / (ema_span + 1.0)
+    smooth_rats = []
+    ema_v = rats[0]
+    for r in rats:
+      ema_v = alpha * r + (1.0 - alpha) * ema_v
+      smooth_rats.append(ema_v)
+
     z_map = {}
     for i in range(14, len(cd)):
-      sl = rats[i - 14 : i + 1]
-      m = sum(sl) / 15.0
-      std = math.sqrt(sum((x - m) ** 2 for x in sl) / 15.0)
-      z_map[cd[i]] = round((rats[i] - m) / std, 2) if std > 1e-12 else 0.0
+      sl = smooth_rats[i - 14 : i + 1]
+      m_short = sum(sl) / 15.0
+      std = math.sqrt(sum((x - m_short) ** 2 for x in sl) / 15.0)
+      if i >= 59:
+        m_60 = sum(smooth_rats[i - 59 : i + 1]) / 60.0
+        m = 0.8 * m_short + 0.2 * m_60
+      else:
+        m = m_short
+      z_map[cd[i]] = (
+          round((smooth_rats[i] - m) / std, 2) if std > 1e-12 else 0.0
+      )
     return z_map
 
+    
   bond_z15_map = get_daily_z15_map(p_935, p_865b)
   fund_z15_maps = [
       get_daily_z15_map(merged_all.get(fn, {}), p_935) for fn in FUNDS
@@ -909,17 +930,32 @@ def build_chips_snapshot_from_daily(chips_daily, days=20):
 
   return result
 
-
-def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
-  """計算比值 (A / B) 的 15/40/60/120日 Z-Score，並附帶 120日宏觀位階百分位"""
+def calc_pair_zscores(
+    series_a,
+    series_b,
+    windows=(15, 40, 60, 120),
+    last_n=30,
+    ema_span=3,
+    crash_thresh=-0.025,
+):
+  """計算比值 (A / B) 的 15/40/60/120日 Z-Score（含短週期3日EMA平滑、60日均線防塌陷與暴跌凍結旗標）"""
   common_dates = sorted(set(series_a.keys()) & set(series_b.keys()))
-  ratios, valid_dates = [], []
+  ratios, valid_dates, vals_a = [], [], []
   for d in common_dates:
-    if series_b[d] and series_b[d] > 0:
+    if series_b[d] and series_b[d] > 0 and series_a[d] is not None:
       ratios.append(series_a[d] / series_b[d])
+      vals_a.append(series_a[d])
       valid_dates.append(d)
 
   res = {"latest_date": valid_dates[-1] if valid_dates else None}
+
+  if len(vals_a) >= 2 and vals_a[-2] > 0:
+    a_ret = (vals_a[-1] - vals_a[-2]) / vals_a[-2]
+    res["a_ret_pct"] = round(a_ret * 100, 2)
+    res["crash_freeze"] = a_ret < crash_thresh
+  else:
+    res["a_ret_pct"] = 0.0
+    res["crash_freeze"] = False
 
   if len(ratios) >= 20:
     r_120 = ratios[-120:]
@@ -931,17 +967,31 @@ def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
     )
     res["rank_120d_pct"] = pct_120
 
+  smooth_ratios = []
+  if ratios:
+    alpha = 2.0 / (ema_span + 1.0)
+    ema_v = ratios[0]
+    for r in ratios:
+      ema_v = alpha * r + (1.0 - alpha) * ema_v
+      smooth_ratios.append(ema_v)
+
   for w in windows:
     n_keep = last_n if w in (15, 40) else 5
     z_list = []
-    if len(ratios) >= w:
-      start_idx = max(w - 1, len(ratios) - n_keep)
-      for idx in range(start_idx, len(ratios)):
-        sl = ratios[idx - w + 1 : idx + 1]
-        mean_v = sum(sl) / w
-        std_v = math.sqrt(sum((x - mean_v) ** 2 for x in sl) / w)
+    target_seq = smooth_ratios if w <= 20 else ratios
+    if len(target_seq) >= w:
+      start_idx = max(w - 1, len(target_seq) - n_keep)
+      for idx in range(start_idx, len(target_seq)):
+        sl = target_seq[idx - w + 1 : idx + 1]
+        m_short = sum(sl) / w
+        std_v = math.sqrt(sum((x - m_short) ** 2 for x in sl) / w)
+        if w <= 20 and idx >= 59:
+          m_60 = sum(target_seq[idx - 59 : idx + 1]) / 60.0
+          mean_v = 0.8 * m_short + 0.2 * m_60
+        else:
+          mean_v = m_short
         z_list.append(
-            round((ratios[idx] - mean_v) / std_v, 2) if std_v > 1e-12 else 0.0
+            round((target_seq[idx] - mean_v) / std_v, 2) if std_v > 1e-12 else 0.0
         )
     if w in (15, 40):
       res[f"z{w}_seq"] = z_list
@@ -951,8 +1001,10 @@ def calc_pair_zscores(series_a, series_b, windows=(15, 40, 60, 120), last_n=30):
 # ==========================================
 # 程式框 7 / 8：硬數據文字錨點與 AI 結構化策略生成初始化
 # ==========================================
-def format_raw_anchor_text(target_date, raw_file=RAW_FILE):
-  """從 market_raw.json 提取指定日期的硬數據文字錨點，強制注入 Prompt 杜絕無數字空話"""
+def format_raw_anchor_text(
+    target_date, raw_file=RAW_FILE, merged_all=None, benchmarks_out=None
+):
+  """從 market_raw.json、淨值與跨資產基準提取指定日期的硬數據文字錨點，強制注入 Prompt 杜絕無數字空話"""
   if not os.path.exists(raw_file):
     return ""
   code_labels = {
@@ -969,6 +1021,85 @@ def format_raw_anchor_text(target_date, raw_file=RAW_FILE):
     r = raw_all.get(target_date)
     if not r:
       return ""
+
+    # 讀取備援 data.json（若未直接傳入字典）
+    disk_data = None
+    if merged_all is None or benchmarks_out is None:
+      if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, "r", encoding="utf-8") as df:
+          disk_data = json.load(df)
+    funds_source = (
+        merged_all
+        if merged_all is not None
+        else (disk_data.get("funds", {}) if disk_data else {})
+    )
+    bench_source = (
+        benchmarks_out
+        if benchmarks_out is not None
+        else (disk_data.get("benchmarks", {}) if disk_data else {})
+    )
+
+    # 輔助函式：計算指定序列在 target_date（或最近一個美股交易日）的數值與單日變動
+    def get_series_change(s_map, ref_date, is_bps=False, unit=""):
+      if not isinstance(s_map, dict) or not s_map:
+        return "無資料"
+      valid_ds = [d for d in sorted(s_map.keys()) if d <= ref_date]
+      if not valid_ds:
+        return "無資料"
+      cur_d = valid_ds[-1]
+      cur_v = s_map[cur_d]
+      if len(valid_ds) < 2:
+        return f"{cur_v:.2f}{unit} ({cur_d})"
+      prev_v = s_map[valid_ds[-2]]
+      diff = cur_v - prev_v
+      if is_bps:
+        bps = diff * 100
+        return f"{cur_v:.2f}% ({bps:+.1f} bps)"
+      pct = (diff / prev_v) * 100 if prev_v != 0 else 0.0
+      return f"{cur_v:,.2f}{unit} ({diff:+.2f} / {pct:+.2f}%)"
+
+    # 1. 加權指數單日漲跌點數與 %
+    sorted_raw_dates = sorted(raw_all.keys())
+    twii_chg_str = "無前日資料"
+    if target_date in sorted_raw_dates:
+      t_idx = sorted_raw_dates.index(target_date)
+      if t_idx > 0:
+        prev_c = raw_all[sorted_raw_dates[t_idx - 1]].get("c")
+        cur_c = r.get("c")
+        if prev_c and cur_c and prev_c > 0:
+          diff_pts = cur_c - prev_c
+          diff_pct = (diff_pts / prev_c) * 100
+          twii_chg_str = f"{diff_pts:+.2f} 點 ({diff_pct:+.2f}%)"
+
+    # 2. 四檔主動基金平均單日漲跌幅 %
+    fund_rets = []
+    if isinstance(funds_source, dict):
+      for fn in FUNDS:
+        nav_map = funds_source.get(fn, {})
+        if target_date in nav_map:
+          f_dates = sorted(nav_map.keys())
+          f_idx = f_dates.index(target_date)
+          if f_idx > 0 and nav_map[f_dates[f_idx - 1]] > 0:
+            prev_nav = nav_map[f_dates[f_idx - 1]]
+            cur_nav = nav_map[target_date]
+            fund_rets.append(((cur_nav - prev_nav) / prev_nav) * 100)
+
+    avg_fund_chg_str = (
+        f"{sum(fund_rets) / len(fund_rets):+.2f}%（{len(fund_rets)} 檔平均）"
+        if fund_rets
+        else "當日淨值尚未全數更新"
+    )
+
+    # 3. 跨資產投信風控指標
+    otc_str = get_series_change(bench_source.get("櫃買指數", {}), target_date)
+    fx_str = get_series_change(
+        bench_source.get("美元兌台幣", {}), target_date, unit=" 元"
+    )
+    sox_str = get_series_change(bench_source.get("費城半導體", {}), target_date)
+    tnx_str = get_series_change(
+        bench_source.get("美債10Y殖利率", {}), target_date, is_bps=True
+    )
+
     fs, fo = r.get("f_s", [0, 0, 0]), r.get("f_o", [0, 0])
     ts, to = r.get("t_s", [0, 0, 0]), r.get("t_o", [0, 0])
     m = r.get("m", [0, 0, 0, 160.0])
@@ -976,9 +1107,13 @@ def format_raw_anchor_text(target_date, raw_file=RAW_FILE):
     e981a = r.get("etf_981a", [])
     lbl_935 = code_labels.get(e935[3], "趨勢行進中") if len(e935) >= 4 else "無"
     lbl_981a = code_labels.get(e981a[3], "趨勢行進中") if len(e981a) >= 4 else "無"
+
     return f"""
 【強制引用硬數據基準（{target_date}，嚴禁省略數字或改用模糊形容詞）】
-- 加權指數收盤：{r.get('c')} 點 ｜ 120日宏觀位階百分位：{r.get('r')}%
+- 加權指數表現：收盤 {r.get('c')} 點 ｜ 單日漲跌 {twii_chg_str} ｜ 120日宏觀位階百分位：{r.get('r')}%
+- 櫃買指數(中小型風向)：{otc_str}
+- 四檔主動基金單日表現：平均漲跌幅 {avg_fund_chg_str}
+- 跨資產宏觀與匯率：美元兌台幣 {fx_str} ｜ 費城半導體 {sox_str} ｜ 美債10Y殖利率 {tnx_str}
 - 外資動向：上市 {fs[0]:+.1f}億 / 上櫃 {fs[1]:+.1f}億（連買賣 {fs[2]} 日）；台指期淨未平倉 {fo[0]:+,d}口（單日增減 {fo[1]:+,d}口）
 - 投信動向：上市 {ts[0]:+.1f}億 / 上櫃 {ts[1]:+.1f}億（連買賣 {ts[2]} 日）；台指期淨未平倉 {to[0]:+,d}口（單日增減 {to[1]:+,d}口）
 - 大盤融資：餘額 {m[0]:,.1f}億 / 單日 {m[1]:+.1f}億 / 近20日波段 {m[2]:+.1f}億 / 融資維持率 {m[3]:.1f}%
@@ -1082,7 +1217,13 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     except Exception:
       pass
 
-  raw_anchor_text = format_raw_anchor_text(latest_date, raw_file=RAW_FILE)
+  raw_anchor_text = format_raw_anchor_text(
+      latest_date,
+      raw_file=RAW_FILE,
+      merged_all=merged_all,
+      benchmarks_out=benchmarks_out,
+  )
+
 
   try:
     from google import genai
@@ -1140,7 +1281,9 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
   ]
 }}
 
-【注意】3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項數字總和必須為 100。
+【注意】
+1. 3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項數字總和必須為 100。
+2. 【暴跌煞車與防假突破鐵律】：若當日任一數據顯示 crash_freeze 為 true（基金單日跌幅逾 -2.5%）、大盤單日重挫逾 -2%、或 00935/00981A 處於「-2 系統性大回檔主跌段」或「-3 早期動能轉弱預警」，即使 15日 Z-Score 因分母跌更深而翻正，也【嚴禁】觸發「分批試單建倉」或上調股票權重，必須維持「觀望防守」（股票總配置不得超過 50%），直到單日止跌回穩且 15日 Z-Score 站穩 +0.25 以上才可啟動第 1 批試單！
 
 【前 3 個交易日歷史 AI 策略參考】
 {json.dumps(past_3_days_context, ensure_ascii=False)}
