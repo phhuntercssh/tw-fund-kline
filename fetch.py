@@ -1409,7 +1409,8 @@ def main():
   }
   chips_daily = dict(existing.get("chips_daily", {}))
 
-  # 1. 更新大盤指數與基準 ETF
+  # 1. 更新大盤指數與基準 ETF（含 yf.download 延遲時的 fast_info 即時收盤價備援）
+  latest_twii_date = None
   for b_name, ticker in BENCHMARKS.items():
     print(f"Fetching benchmark: {b_name} ({ticker})...", flush=True)
     try:
@@ -1423,6 +1424,27 @@ def main():
         for dt_idx, val in closes.dropna().items():
           d_str = pd.Timestamp(dt_idx).strftime("%Y-%m-%d")
           benchmarks_out[b_name][d_str] = round(float(val), 4)
+
+      # 若歷史 K 線比加權指數少一天（如 00733.TW 延遲入庫），改從 fast_info 補抓最新收盤價
+      if b_name == "加權指數" and benchmarks_out[b_name]:
+        latest_twii_date = max(benchmarks_out[b_name].keys())
+      elif (
+          latest_twii_date
+          and benchmarks_out[b_name]
+          and max(benchmarks_out[b_name].keys()) < latest_twii_date
+          and ticker.endswith(".TW")
+      ):
+        t_obj = yf.Ticker(ticker)
+        last_px = getattr(t_obj.fast_info, "last_price", None)
+        if last_px and float(last_px) > 0:
+          benchmarks_out[b_name][latest_twii_date] = round(float(last_px), 4)
+          print(
+              f"    -> [fast_info補齊] {ticker} {latest_twii_date} ="
+              f" {benchmarks_out[b_name][latest_twii_date]}",
+              flush=True,
+          )
+
+      if benchmarks_out[b_name]:
         latest_b_d = max(benchmarks_out[b_name].keys())
         print(
             f"  -> {ticker} 最新資料日期: {latest_b_d} ="
@@ -1431,9 +1453,6 @@ def main():
         )
     except Exception as e:
       print(f"  -> {ticker} 抓取異常: {e}", flush=True)
-
-  save_progress(merged_all, benchmarks_out, chips_daily)
-  print("  -> 已即時將最新指數與基準 ETF 寫入 data.json", flush=True)
 
   # 2. 更新 SITCA 投信投顧公會主動式基金淨值
   valid_trading_dates = list(benchmarks_out.get("加權指數", {}).keys())
