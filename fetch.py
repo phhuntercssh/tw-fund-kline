@@ -479,15 +479,22 @@ def update_all_chips_daily(
   except Exception as e:
     print(f"    [FinMind大盤融資異常] {e}", flush=True)
 
-  # 3. 針對最近 3 個交易日若 FinMind 尚未入庫，啟用證交所/櫃買官方 API 補抓最新日
-  for d_iso in target_trading_dates[-3:]:
+  # 3. 針對最近 10 個交易日，若 FinMind 尚未入庫或缺少「上櫃三大法人」資料，啟用證交所/櫃買官方 API 補抓
+  for d_iso in target_trading_dates[-10:]:
     cur = chips_daily.get(d_iso, {})
-    if cur.get("上市融資餘額_億", 0) <= 100 or (
+    missing_twse = cur.get("上市融資餘額_億", 0) <= 100 or (
         cur.get("上市_外資買賣超_億", 0) == 0 and cur.get("上市_投信買賣超_億", 0) == 0
-    ):
+    )
+    missing_tpex = (
+        cur.get("上櫃_外資買賣超_億", 0) == 0
+        and cur.get("上櫃_投信買賣超_億", 0) == 0
+        and cur.get("上櫃_自營商買賣超_億", 0) == 0
+    )
+    if missing_twse or missing_tpex:
       fb_data = fetch_twse_tpex_latest_fallback(session, d_iso)
       if fb_data:
         chips_daily.setdefault(d_iso, {}).update(fb_data)
+      time.sleep(0.3)
 
   # 4. 台指期(TX) 三大法人淨未平倉口數
   try:
