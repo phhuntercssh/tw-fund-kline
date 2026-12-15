@@ -1833,13 +1833,16 @@ ${JSON.stringify(simSummary)}`;
                     </div>
                   </td>
                   <td colspan="3" style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
-                    <div style="display:flex; align-items:center; gap:10px; width:100%; white-space:nowrap;">
-                      <span style="font-size:13px; font-weight:bold; color:${rateCol}; flex-shrink:0;">
+                    <!-- 假設 futGridCols 為均分 3 欄，前兩格約佔此合併區塊的 25.5% -->
+                    <div style="display:grid; grid-template-columns: 25.5% 1fr; align-items:center; width:100%; white-space:nowrap;">                      
+                      <!-- 放置 140.7% (浮額清洗中) -->
+                      <span style="font-size:13px; font-weight:bold; color:${rateCol}; padding-right:6px; overflow:hidden; text-overflow:ellipsis;">
                         ${rate.toFixed(1)}% (${rateNote})
-                      </span>
+                      </span>                  
+                      <!-- 放置 120日宏觀...（垂直線會精準對齊上方「／波段）」的起始位置） -->
                       <span style="border-left:1px solid #2a2e39; padding-left:9px; font-size:13px; font-weight:bold; color:#00e5ff; overflow:hidden; text-overflow:ellipsis;">
                         120日宏觀：${rankText}
-                      </span>
+                      </span>                  
                     </div>
                   </td>
                 </tr>
