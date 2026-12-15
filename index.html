@@ -1804,9 +1804,11 @@ ${JSON.stringify(simSummary)}`;
                     <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
                       <span>綜合判讀</span>
                       <div style="display:flex; align-items:center; gap:4px;">
-                        <button id="btnPrevDay" type="button" title="前一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">《</button>
-                        <button id="btnNextDay" type="button" title="前一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">》</button>
-                        <button id="btnToggleTooltip" type="button" style="background:#2a2e39; color:#ffd54f; border:1px solid #485c7b; border-radius:4px; padding:0 7px; font-size:11.5px; cursor:pointer; line-height:1.4; font-weight:normal;">隱藏</button>
+                        <button type="button" onclick="window.stepTopConsoleDate(-1)" title="前一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">《</button>
+                        <button type="button" onclick="window.stepTopConsoleDate(1)" title="後一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">》</button>
+                        <button type="button" id="btnToggleChartTooltip" onclick="window.toggleChartTooltip()" style="background:#2a2e39; color:${window.isChartTooltipEnabled === false ? '#9db2bf' : '#ffd54f'}; border:1px solid #485c7b; border-radius:4px; padding:0 7px; font-size:11.5px; cursor:pointer; line-height:1.4; font-weight:normal;">
+                          ${window.isChartTooltipEnabled === false ? '顯示' : '隱藏'}
+                        </button>
                       </div>
                     </div>
                   </th>
@@ -2862,12 +2864,12 @@ function initCharts() {
   });
   const tooltip = document.createElement('div');
 
-  // 1. 全域狀態：控制浮動表是否允許顯示（預設為 true 顯示）
+  // 1. 全域狀態：控制浮動表是否允許顯示
   if (typeof window.isChartTooltipEnabled === 'undefined') {
     window.isChartTooltipEnabled = true;
   }
 
-  // 2. 切換浮動表「隱藏 / 顯示」的按鈕功能
+  // 2. 切換浮動表「隱藏 / 顯示」
   window.toggleChartTooltip = function () {
     window.isChartTooltipEnabled = !window.isChartTooltipEnabled;
     const btn = document.getElementById('btnToggleChartTooltip');
@@ -2875,28 +2877,34 @@ function initCharts() {
       btn.textContent = window.isChartTooltipEnabled ? '隱藏' : '顯示';
       btn.style.color = window.isChartTooltipEnabled ? '#ffd54f' : '#9db2bf';
     }
-    if (!window.isChartTooltipEnabled) {
+    if (!window.isChartTooltipEnabled && tooltip) {
       tooltip.style.display = 'none';
     }
   };
 
-  // 3. 切換前一日 / 後一日的按鈕功能（同步更新表格與四張圖表的十字線）
+  // 3. 切換前一日 (-1) / 後一日 (+1)
   window.stepTopConsoleDate = function (offset) {
-    if (!currentAlignedDates || currentAlignedDates.length === 0) return;
-    
-    // 取得目前顯示的日期，若無則抓最新一日
-    const activeDate = currentHoverDate || currentAlignedDates[currentAlignedDates.length - 1];
-    const currIdx = currentAlignedDates.indexOf(activeDate);
-    if (currIdx === -1) return;
+    // 優先使用大盤交易日清單 (rawMarketMap)，若無則退回圖表對齊日期 (currentAlignedDates)
+    const allDates = (typeof rawMarketMap !== 'undefined' && rawMarketMap.size > 0)
+      ? Array.from(rawMarketMap.keys()).sort()
+      : (currentAlignedDates || []);
 
-    const nextIdx = Math.max(0, Math.min(currentAlignedDates.length - 1, currIdx + offset));
+    if (allDates.length === 0) return;
+
+    // 抓取目前表格正在顯示的日期（優先讀 lastClickedChartDate）
+    const activeDate = window.lastClickedChartDate || currentHoverDate || allDates[allDates.length - 1];
+    let currIdx = allDates.indexOf(activeDate);
+    if (currIdx === -1) currIdx = allDates.length - 1;
+
+    const nextIdx = Math.max(0, Math.min(allDates.length - 1, currIdx + offset));
     if (nextIdx === currIdx) return;
 
-    const targetDate = currentAlignedDates[nextIdx];
+    const targetDate = allDates[nextIdx];
     currentHoverDate = targetDate;
+    window.lastClickedChartDate = targetDate;
 
-    // 同步移動四張圖表的十字準星到該日期
-    const m = currentMetricsMap[targetDate];
+    // 同步移動四張圖表的十字線（若該日期在圖表範圍內）
+    const m = currentMetricsMap ? currentMetricsMap[targetDate] : null;
     if (m) {
       safeSyncCrosshair(z20Chart, m.zs_f_00935, targetDate, z20SeriesMap['f_00935']);
       safeSyncCrosshair(z60Chart, m.zl_f_00935, targetDate, z60SeriesMap['f_00935']);
@@ -2904,7 +2912,7 @@ function initCharts() {
       safeSyncCrosshair(klineChart, m.normNav, targetDate, topFundSeriesMap[activeFund]);
     }
 
-    // 呼叫你原本的渲染函式更新籌碼與 AI 判讀表格
+    // 立即重新渲染籌碼與綜合判讀表格
     if (typeof window.syncTopAiConsoleByDate === 'function') {
       window.syncTopAiConsoleByDate(targetDate);
     }
