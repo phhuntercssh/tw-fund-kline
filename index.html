@@ -1825,17 +1825,22 @@ ${JSON.stringify(simSummary)}`;
                 </tr>
                 <tr style="background:rgba(30,34,45,0.65);">
                   <td style="padding:5px 6px; color:#ffd54f; font-weight:bold; font-size:14px; white-space:nowrap;">融資</td>
-                  <td style="${tdWrap}">${renderSpotGroup(`${Number(m.at(0)).toLocaleString()}億`, fmtYi(m.at(1)), fmtYi(m.at(2)), '#ffffff', getCol(m.at(1)), getCol(m.at(2)))}</td>
-                  <td style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
-                    <div style="text-align:right; font-size:13.5px; font-weight:bold; white-space:nowrap;">
-                      <span style="color:#9db2bf; font-size:12.5px;">20日融資：</span><span style="color:${getCol(m.at(2))};">${fmtYi(m.at(2))}</span>
+                  <td style="${tdWrap}">
+                    <div style="display:grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center; width:100%; font-size:13.5px; font-weight:bold; white-space:nowrap;">
+                      <span style="text-align:right; color:#ffffff;">${Number(m.at(0)).toLocaleString()}億</span>
+                      <span style="text-align:right; color:${getCol(m.at(1))};">${fmtYi(m.at(1))}</span>
+                      <span style="text-align:right; color:${getCol(m.at(2))};"><span style="color:#9db2bf; font-size:12px; font-weight:normal;">20日融資：</span>${fmtYi(m.at(2))}</span>
                     </div>
                   </td>
-                  <td style="padding:5px 8px; text-align:right; font-size:13px; font-weight:bold; color:${rateCol}; border-left:1px solid rgba(255,255,255,0.08); white-space:nowrap;">
-                    ${rate.toFixed(1)}% (${rateNote})
-                  </td>
-                  <td style="padding:5px 9px; text-align:left; border-left:1px solid #2a2e39; font-size:13px; font-weight:bold; color:#00e5ff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                    120日宏觀：${rankText}
+                  <td colspan="3" style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
+                    <div style="display:flex; align-items:center; gap:10px; width:100%; white-space:nowrap;">
+                      <span style="font-size:13px; font-weight:bold; color:${rateCol}; flex-shrink:0;">
+                        ${rate.toFixed(1)}% (${rateNote})
+                      </span>
+                      <span style="border-left:1px solid #2a2e39; padding-left:9px; font-size:13px; font-weight:bold; color:#00e5ff; overflow:hidden; text-overflow:ellipsis;">
+                        120日宏觀：${rankText}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               </tbody>
