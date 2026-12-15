@@ -1,6 +1,6 @@
 {
-  "updated_at": "2026-12-14 23:43:36 CST",
-  "latest_market_date": "2026-12-14",
+  "updated_at": "2026-12-15 16:59:41 CST",
+  "latest_market_date": "2026-12-15",
   "baseline_allocation": {
     "主動式基金": 25,
     "00935": 25,
@@ -902,12 +902,11 @@
       "z120_now": -2.09
     },
     "00935 ÷ 00865B": {
-      "latest_date": "2026-12-14",
-      "a_ret_pct": 1.18,
-      "crash_freeze": false,
-      "rank_120d_pct": 7.7,
+      "latest_date": "2026-12-15",
+      "a_ret_pct": -2.8,
+      "crash_freeze": true,
+      "rank_120d_pct": 3.1,
       "z15_seq": [
-        -1.91,
         -2.14,
         -2.54,
         -2.62,
@@ -936,11 +935,11 @@
         -1.14,
         -1.17,
         -2.22,
-        -2.62
+        -2.62,
+        -2.66
       ],
-      "z15_now": -2.62,
+      "z15_now": -2.66,
       "z40_seq": [
-        -2.58,
         -2.44,
         -2.79,
         -2.89,
@@ -969,24 +968,16 @@
         -1.07,
         -0.91,
         -1.54,
-        -1.4
+        -1.4,
+        -1.57
       ],
-      "z40_now": -1.4,
-      "z60_now": -1.48,
-      "z120_now": -2.13
+      "z40_now": -1.57,
+      "z60_now": -1.57,
+      "z120_now": -2.26
     }
   },
   "chips_and_macro": {
     "spot_twse_tpex_20d": [
-      {
-        "date": "2026-11-17",
-        "twse_foreign_b": -380.94,
-        "twse_trust_b": -38.21,
-        "twse_dealer_b": -156.96,
-        "tpex_foreign_b": 0,
-        "tpex_trust_b": 0,
-        "tpex_dealer_b": 0
-      },
       {
         "date": "2026-11-18",
         "twse_foreign_b": -765.64,
@@ -1157,18 +1148,18 @@
         "tpex_foreign_b": 0.0,
         "tpex_trust_b": 0.0,
         "tpex_dealer_b": 0.0
+      },
+      {
+        "date": "2026-12-15",
+        "twse_foreign_b": -89.77,
+        "twse_trust_b": -213.99,
+        "twse_dealer_b": 5.33,
+        "tpex_foreign_b": 0,
+        "tpex_trust_b": 0,
+        "tpex_dealer_b": 0
       }
     ],
     "futures_tx_20d": [
-      {
-        "date": "2026-11-17",
-        "foreign_net_oi": -97896,
-        "foreign_chg": -1109,
-        "trust_net_oi": 91226,
-        "trust_chg": -1180,
-        "dealer_net_oi": -436,
-        "dealer_chg": -1595
-      },
       {
         "date": "2026-11-18",
         "foreign_net_oi": -99438,
@@ -1339,22 +1330,23 @@
         "trust_chg": 2340,
         "dealer_net_oi": -2235,
         "dealer_chg": -2631
+      },
+      {
+        "date": "2026-12-15",
+        "foreign_net_oi": -93429,
+        "foreign_chg": -1497,
+        "trust_net_oi": 92265,
+        "trust_chg": -4810,
+        "dealer_net_oi": 375,
+        "dealer_chg": 2610
       }
     ],
     "futures_60d_summary": {
       "foreign_oi_60d_max": -74081,
       "foreign_oi_60d_min": -110584,
-      "foreign_oi_60d_net_chg": -8709
+      "foreign_oi_60d_net_chg": -17078
     },
     "margin_twse_tpex_20d": [
-      {
-        "date": "2026-11-17",
-        "twse_margin_b": 5087.21,
-        "twse_margin_diff_b": -157.77,
-        "tpex_margin_b": 0,
-        "tpex_margin_diff_b": 0,
-        "maint_ratio_pct": 145.1
-      },
       {
         "date": "2026-11-18",
         "twse_margin_b": 5080.27,
@@ -1506,6 +1498,14 @@
         "tpex_margin_b": 0,
         "tpex_margin_diff_b": 0,
         "maint_ratio_pct": 140.7
+      },
+      {
+        "date": "2026-12-15",
+        "twse_margin_b": 0,
+        "twse_margin_diff_b": 0,
+        "tpex_margin_b": 0,
+        "tpex_margin_diff_b": 0,
+        "maint_ratio_pct": null
       }
     ],
     "margin_60d_summary": {
