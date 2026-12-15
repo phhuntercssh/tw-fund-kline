@@ -1800,7 +1800,16 @@ ${JSON.stringify(simSummary)}`;
                     </div>
                   </th>
                   <th style="padding:5px 8px; text-align:right; width:13.5%; font-size:13px; font-weight:bold; white-space:nowrap; border-left:1px solid rgba(255,255,255,0.08);">維持率 (評論)</th>
-                  <th style="padding:5px 9px; text-align:left; width:27.5%; font-size:13px; border-left:1px solid #2a2e39;">綜合判讀</th>
+                  <th style="padding:5px 9px; text-align:left; width:27.5%; font-size:13px; border-left:1px solid #2a2e39;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+                      <span>綜合判讀</span>
+                      <div style="display:flex; align-items:center; gap:4px;">
+                        <button id="btnPrevDay" type="button" title="前一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">《</button>
+                        <button id="btnNextDay" type="button" title="前一日" style="background:#2a2e39; color:#e0e3eb; border:1px solid #363a45; border-radius:4px; padding:0 6px; font-size:12px; cursor:pointer; line-height:1.4;">》</button>
+                        <button id="btnToggleTooltip" type="button" style="background:#2a2e39; color:#ffd54f; border:1px solid #485c7b; border-radius:4px; padding:0 7px; font-size:11.5px; cursor:pointer; line-height:1.4; font-weight:normal;">隱藏</button>
+                      </div>
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -2852,6 +2861,55 @@ function initCharts() {
     });
   });
   const tooltip = document.createElement('div');
+
+  // 1. 全域狀態：控制浮動表是否允許顯示（預設為 true 顯示）
+  if (typeof window.isChartTooltipEnabled === 'undefined') {
+    window.isChartTooltipEnabled = true;
+  }
+
+  // 2. 切換浮動表「隱藏 / 顯示」的按鈕功能
+  window.toggleChartTooltip = function () {
+    window.isChartTooltipEnabled = !window.isChartTooltipEnabled;
+    const btn = document.getElementById('btnToggleChartTooltip');
+    if (btn) {
+      btn.textContent = window.isChartTooltipEnabled ? '隱藏' : '顯示';
+      btn.style.color = window.isChartTooltipEnabled ? '#ffd54f' : '#9db2bf';
+    }
+    if (!window.isChartTooltipEnabled) {
+      tooltip.style.display = 'none';
+    }
+  };
+
+  // 3. 切換前一日 / 後一日的按鈕功能（同步更新表格與四張圖表的十字線）
+  window.stepTopConsoleDate = function (offset) {
+    if (!currentAlignedDates || currentAlignedDates.length === 0) return;
+    
+    // 取得目前顯示的日期，若無則抓最新一日
+    const activeDate = currentHoverDate || currentAlignedDates[currentAlignedDates.length - 1];
+    const currIdx = currentAlignedDates.indexOf(activeDate);
+    if (currIdx === -1) return;
+
+    const nextIdx = Math.max(0, Math.min(currentAlignedDates.length - 1, currIdx + offset));
+    if (nextIdx === currIdx) return;
+
+    const targetDate = currentAlignedDates[nextIdx];
+    currentHoverDate = targetDate;
+
+    // 同步移動四張圖表的十字準星到該日期
+    const m = currentMetricsMap[targetDate];
+    if (m) {
+      safeSyncCrosshair(z20Chart, m.zs_f_00935, targetDate, z20SeriesMap['f_00935']);
+      safeSyncCrosshair(z60Chart, m.zl_f_00935, targetDate, z60SeriesMap['f_00935']);
+      safeSyncCrosshair(ratioChart, m.rel_f_00935, targetDate, ratioSeriesMap['f_00935']);
+      safeSyncCrosshair(klineChart, m.normNav, targetDate, topFundSeriesMap[activeFund]);
+    }
+
+    // 呼叫你原本的渲染函式更新籌碼與 AI 判讀表格
+    if (typeof window.syncTopAiConsoleByDate === 'function') {
+      window.syncTopAiConsoleByDate(targetDate);
+    }
+  };
+  
   tooltip.style.cssText = `
     position: fixed; display: none; pointer-events: none; z-index: 9999;
     background: rgba(18, 22, 31, 0.96); color: #e0e3eb;
@@ -3002,7 +3060,7 @@ function initCharts() {
       }
 
       tooltip.innerHTML = html;
-      tooltip.style.display = 'block';
+      tooltip.style.display = window.isChartTooltipEnabled ? 'block' : 'none';
 
       const mouseX = param.sourceEvent ? param.sourceEvent.clientX : 0;
       const mouseY = param.sourceEvent ? param.sourceEvent.clientY : 0;
@@ -3102,7 +3160,7 @@ function initCharts() {
       }
     });
   };
-
+  
   window.addEventListener('resize', () => {
     [z20Chart, z60Chart, ratioChart, klineChart].forEach(c => {
       if (c && c.chartElement()) {
