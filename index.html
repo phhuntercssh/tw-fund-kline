@@ -483,8 +483,7 @@ async function initQuantDataEngine() {
           }
         };
 
-        // 帶逾時控制的 fetch 工具（預設 3.5 秒逾時，絕不卡死 1 分鐘）
-        const fetchWithTimeout = async (url, ms = 3500) => {
+        const fetchWithTimeout = async (url, ms = 4500) => {
           const ctrl = new AbortController();
           const timer = setTimeout(() => ctrl.abort(), ms);
           try {
@@ -499,7 +498,7 @@ async function initQuantDataEngine() {
 
         let baseDateStr = '最新';
         try {
-          // 步驟 1（0.05秒）：先讀取 data.json 基準價並「立刻上畫面」，使用者完全不用等白框
+          // 步驟 1：先讀取 data.json 基準價並立刻顯示
           const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
           const b = dResp.benchmarks || {};
           const getLast = (obj) => {
@@ -518,83 +517,54 @@ async function initQuantDataEngine() {
           if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = last00935.v;
           if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = last00865b.v;
 
-          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，背景極速更新盤中報價...`);
+          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，背景更新盤中報價...`);
 
-          // 步驟 2（最多等 3.5 秒）：多通道並行競速抓取證交所 TWSE MIS 盤中報價
-          const misHost = "https://mis.twse." + "com.tw";
-          const twseUrl = `${misHost}/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw|tse_2330.tw|tse_00935.tw|otc_00865B.tw&json=1&delay=0&_=${Date.now()}`;
+          // 步驟 2：使用免 Crumb 的 Yahoo v8 Chart API 抓取最新盤中價（多路 Proxy 競速）
+          const fetchYahooSymbol = async (symbol) => {
+            const targetUrl = `https://yahoo.com{encodeURIComponent(symbol)}?interval=1m&range=1d&_=${Date.now()}`;
+            const proxies = [
+              `https://allorigins.win{encodeURIComponent(targetUrl)}`,
+              `https://codetabs.com{encodeURIComponent(targetUrl)}`
+            ];
 
-          const parseTwsePayload = (j) => {
-            const arr = j.msgArray || [];
-            const parseP = (item) => {
-              if (!item) return null;
-              let p = parseFloat(item.z);
-              if (isNaN(p) || p <= 0) {
-                const bid = parseFloat((item.b || '').split('_')[0]);
-                p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
-              }
-              return (!isNaN(p) && p > 0) ? p : null;
+            const tryOneProxy = async (proxyUrl) => {
+              const r = await fetchWithTimeout(proxyUrl, 4500);
+              if (!r.ok) throw new Error('proxy fail');
+              const j = await r.json();
+              const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
+              if (typeof price !== 'number' || price <= 0) throw new Error('invalid price');
+              return Number(price.toFixed(2));
             };
-            const pMap = {};
-            arr.forEach(m => { pMap[m.c] = parseP(m); });
-            if (!pMap['t00'] && !pMap['2330']) throw new Error('empty');
-            return pMap;
+
+            return await Promise.any(proxies.map(p => tryOneProxy(p)));
           };
 
-          // 通道 A：corsproxy.io（速度最快，通常 0.4 秒內回應）
-          const tryProxyA = async () => {
-            const u = "https://corsproxy." + "io/?" + encodeURIComponent(twseUrl);
-            const r = await fetchWithTimeout(u, 3500);
-            if (!r.ok) throw new Error('proxyA fail');
-            return parseTwsePayload(await r.json());
-          };
+          // 4 檔標的同時並行抓取
+          const [pTwii, p2330, p00935, p00865b] = await Promise.allSettled([
+            fetchYahooSymbol('^TWII'),
+            fetchYahooSymbol('2330.TW'),
+            fetchYahooSymbol('00935.TW'),
+            fetchYahooSymbol('00865B.TWO')
+          ]);
 
-          // 通道 B：https://codetabs.com（高速備援通道）
-          const tryProxyB = async () => {
-            const u = "https://api.codetabs." + "com/v1/proxy?quest=" + encodeURIComponent(twseUrl);
-            const r = await fetchWithTimeout(u, 3500);
-            if (!r.ok) throw new Error('proxyB fail');
-            return parseTwsePayload(await r.json());
-          };
+          let successCount = 0;
+          if (pTwii.status === 'fulfilled')   { simInputCache.twii = pTwii.value; successCount++; }
+          if (p2330.status === 'fulfilled')   { simInputCache.p2330 = p2330.value; successCount++; }
+          if (p00935.status === 'fulfilled')  { simInputCache.p00935 = p00935.value; successCount++; }
+          if (p00865b.status === 'fulfilled') { simInputCache.p00865b = p00865b.value; successCount++; }
 
-          // 通道 C：Yahoo Finance 單次批次報價（延遲約 15 分鐘，1 條連線同時查 4 檔）
-          const tryYahooBatch = async () => {
-            const yHost = "https://query1.finance." + "yahoo.com";
-            const yUrl = `${yHost}/v7/finance/quote?symbols=%5ETWII,2330.TW,00935.TW,00865B.TWO`;
-            const u = "https://corsproxy." + "io/?" + encodeURIComponent(yUrl);
-            const r = await fetchWithTimeout(u, 3500);
-            if (!r.ok) throw new Error('yahoo fail');
-            const j = await r.json();
-            const resList = j.quoteResponse?.result || [];
-            const pMap = {};
-            resList.forEach(q => {
-              if (q.symbol === '^TWII' && q.regularMarketPrice) pMap['t00'] = Number(q.regularMarketPrice.toFixed(2));
-              if (q.symbol === '2330.TW' && q.regularMarketPrice) pMap['2330'] = Number(q.regularMarketPrice.toFixed(2));
-              if (q.symbol === '00935.TW' && q.regularMarketPrice) pMap['00935'] = Number(q.regularMarketPrice.toFixed(2));
-              if (q.symbol === '00865B.TWO' && q.regularMarketPrice) pMap['00865B'] = Number(q.regularMarketPrice.toFixed(2));
-            });
-            if (!pMap['t00'] && !pMap['2330']) throw new Error('yahoo empty');
-            pMap._isYahoo = true;
-            return pMap;
-          };
-
-          // 三路同時競速，誰先在 3.5 秒內成功就立刻採用！
-          const fastestMap = await Promise.any([tryProxyA(), tryProxyB(), tryYahooBatch()]);
-
-          if (fastestMap['t00']) simInputCache.twii = fastestMap['t00'];
-          if (fastestMap['2330']) simInputCache.p2330 = fastestMap['2330'];
-          if (fastestMap['00935']) simInputCache.p00935 = fastestMap['00935'];
-          if (fastestMap['00865B']) simInputCache.p00865b = fastestMap['00865B'];
-
-          const tStr = new Date().toTimeString().slice(0, 8);
-          const tag = fastestMap._isYahoo ? '🟡 Yahoo 盤中延遲報價' : '🟢 證交所盤中即時報價';
-          fillInputs(`${tag} (${tStr}，可直接微調)`);
+          if (successCount > 0) {
+            const tStr = new Date().toTimeString().slice(0, 8);
+            fillInputs(`🟢 已同步盤中即時報價 (${tStr}，成功 ${successCount}/4 檔，可直接微調)`);
+          } else {
+            throw new Error('all failed');
+          }
 
         } catch (_) {
-          // 即使 3.5 秒內全部轉發器都未回應，畫面也早已填好 data.json 基準價，直接完成提示
           fillInputs(`✅ 已帶入 data.json 基準價 (${baseDateStr}，盤中轉發忙碌請直接微調)`);
         }
       };
+
 
 
 
@@ -1521,14 +1491,31 @@ ${JSON.stringify(simSummary)}`;
               }
             }
 
+            // 同步鎖定推演日期與佔位資料，防止切換分頁時日期跳回昨天
+            if (typeof rawMarketMap !== 'undefined' && !rawMarketMap.has(todayIso)) {
+              const prevDates = Array.from(rawMarketMap.keys()).sort();
+              const prevRec = prevDates.length ? rawMarketMap.get(prevDates[prevDates.length - 1]) : null;
+              if (prevRec) {
+                rawMarketMap.set(todayIso, { ...prevRec, isSimulated: true });
+              }
+            }
+            window.isSimulationMode = true;
+            window.simTargetDate = todayIso;
+            window.lastClickedChartDate = todayIso;
+            if (typeof currentHoverDate !== 'undefined') currentHoverDate = todayIso;
+
             windowEndOffsetFromLatest = 0;
-            if (typeof renderAll === 'function') {
-              renderAll();
-              currentSignalVLines.push({
-                date: todayIso,
-                color: '#ffd54f',
-                tagText: '⚡盤中預估'
-              });
+            const execRender = window.renderAll || (typeof renderAll === 'function' ? renderAll : null);
+            if (execRender) {
+              execRender();
+              if (Array.isArray(currentSignalVLines)) {
+                currentSignalVLines = currentSignalVLines.filter(v => v.date !== todayIso);
+                currentSignalVLines.push({
+                  date: todayIso,
+                  color: '#ffd54f',
+                  tagText: '⚡盤中預估'
+                });
+              }
               if (window.redrawTopHighlightZones) {
                 requestAnimationFrame(() => window.redrawTopHighlightZones());
               }
@@ -3673,7 +3660,12 @@ function renderAll() {
     requestAnimationFrame(() => window.redrawTopHighlightZones());
   }
 }
+window.renderAll = renderAll; // ⬅️ 新增這一行，讓盤中推演呼叫得到 renderAll()
 
+  
+
+
+  
 // ==========================================
 // 統一橋接：四圖區點擊「⚡ 發動該日評論並寫入」直接調用 runHistoricalDayAI
 // ==========================================
