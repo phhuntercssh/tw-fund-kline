@@ -1116,7 +1116,7 @@ ${JSON.stringify(pitPayload)}`;
 
         const fMap = rawData.funds[fundName] || {};
         const b935 = rawData.benchmarks['00935'] || {};
-        const b2330 = rawData.benchmarks['台積電(2330)'] || {};
+        const b2330 = rawData.benchmarks['台積電'] || rawData.benchmarks['台積電(2330)'] || rawData.benchmarks['2330'] || {};
         const bTwii = rawData.benchmarks['加權指數'] || {};
 
         // 取得基準指數最新兩日漲跌幅（標準小數，例如 -0.0772 代表 -7.72%）
@@ -1272,15 +1272,17 @@ ${JSON.stringify(pitPayload)}`;
 
           const chg00935 = (cur00935 - prev00935) / prev00935;
           const chgTwii = (curTwii - prevTwii) / prevTwii;
+          const chg2330 = (prev2330 > 0) ? (cur2330 - prev2330) / prev2330 : 0;
 
-          // 各自計算 4 檔主動基金的盤中預估漲跌幅
+          // 各自計算 4 檔主動基金的盤中預估漲跌幅（傳入完整三因子：00935、加權指數、台積電）
           const estFundChanges = {};
           const estFundDisplay = {};
           for (const fName of Object.keys(fData)) {
-            const chg = window.estimateFundIntradayChange(fName, chg00935, chgTwii);
+            const chg = window.estimateFundIntradayChange(fName, chg00935, chgTwii, chg2330);
             estFundChanges[fName] = chg;
             estFundDisplay[fName] = `${(chg * 100) >= 0 ? '+' : ''}${(chg * 100).toFixed(2)}%`;
           }
+
 
           const calcSimZ = (arr, win) => {
             if (arr.length < win) return null;
