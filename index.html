@@ -957,7 +957,7 @@ async function initQuantDataEngine() {
 
             hardAnchorStr = `
 【強制引用硬數據基準（${targetDate}，1_chips 欄位必須完整带出以下具體金額與口數，嚴禁使用無數字的模糊形容詞）】
-- 加權指數收盤：${rawDay.c} 點 ｜ 120日宏觀位階百分位：${rawDay.r}%
+- 加權指數收盤：${rawDay.c} 點 ｜ 120日位階百分位：${rawDay.r}%
 - 外資動向：上市 ${fTwse >= 0 ? "+" : ""}${fTwse}億 / 上櫃 ${fTpex >= 0 ? "+" : ""}${fTpex}億（連買賣 ${fStreak} 日）；台指期淨未平倉 ${fOi.toLocaleString()}口（單日增減 ${fOiChg >= 0 ? "+" : ""}${fOiChg.toLocaleString()}口）
 - 投信動向：上市 ${tTwse >= 0 ? "+" : ""}${tTwse}億 / 上櫃 ${tTpex >= 0 ? "+" : ""}${tTpex}億（連買賣 ${tStreak} 日）；台指期淨未平倉 ${tOi.toLocaleString()}口（單日增減 ${tOiChg >= 0 ? "+" : ""}${tOiChg.toLocaleString()}口）
 - 大盤融資：餘額 ${mBal.toLocaleString()}億 / 單日 ${mChg1d >= 0 ? "+" : ""}${mChg1d}億 / 波段 ${mChgBand >= 0 ? "+" : ""}${mChgBand}億 / 融資維持率 ${mMaint}%
@@ -1406,7 +1406,7 @@ ${JSON.stringify(pitPayload)}`;
     "foreign_oi": "延續昨日外資期貨淨未平倉與盤中推估動向",
     "trust_oi": "投信期貨淨未平倉與盤中護盤動向",
     "margin": "大盤融資餘額水位與盤中風險提示",
-    "rank_120d": "預估120日宏觀位階百分位"
+    "rank_120d": "預估120日位階百分位"
   },
   "2_zscore": {
     "summary": "詳細解讀 00935÷00865B 與 主動基金÷00935 的預估 15日/40日/60日 Z-Score 轉折意義（約100字）",
@@ -1726,7 +1726,7 @@ ${JSON.stringify(simSummary)}`;
         if (c1 && c1.summary) {
           const sentences = String(c1.summary).split(/[。；]/).map(s => s.trim()).filter(Boolean);
           const filtered = sentences.filter(s => {
-            if (/120日宏觀位階/.test(s)) return false;
+            if (/120日位階/.test(s)) return false;
             if (/外資上市|期貨空單|期貨多單|投信買超|投信賣超/.test(s)) return false;
             if (/大盤融資餘額|維持率\d/.test(s)) return false;
             return true;
@@ -1757,7 +1757,7 @@ ${JSON.stringify(simSummary)}`;
         const rankVal = Number(row.r || 50);
         const rankDesc = rankVal <= 20 ? '絕對低檔' : (rankVal <= 40 ? '偏低區間' : (rankVal >= 80 ? '高檔過熱' : '中軸震盪'));
         const rankText = (c1 && c1.rank_120d)
-          ? c1.rank_120d.replace('位於近120日宏觀位階之', '').replace('區間', '')
+          ? c1.rank_120d.replace('位於近120日位階之', '').replace('區間', '')
           : `${rankVal.toFixed(1)}% + ${rankDesc}`;
 
         // 響應式等比內嵌 Grid（使用 fr 比例自適應欄寬 + min-width 保護，手機橫放與桌機 100% 零重疊）
@@ -1840,7 +1840,7 @@ ${JSON.stringify(simSummary)}`;
                     <div style="display:grid; grid-template-columns:${spotGridCols}; gap:4px; align-items:center; width:100%; font-size:13.5px; font-weight:bold; white-space:nowrap;">
                       <span style="text-align:right; color:#ffffff;">${Number(m.at(0)).toLocaleString()}億</span>
                       <span style="text-align:right; color:${getCol(m.at(1))};">${fmtYi(m.at(1))}</span>
-                      <span style="text-align:right; color:${getCol(m.at(2))};"><span style="color:#9db2bf; font-size:12px; font-weight:normal;">20日融資：</span>${fmtYi(m.at(2))}</span>
+                      <span style="text-align:right; color:${getCol(m.at(2))};"><span style="color:#9db2bf; font-size:12px; font-weight:normal;">20日:</span>${fmtYi(m.at(2))}</span>
                     </div>
                   </td>
                   <td colspan="3" style="${tdWrap} border-left:1px solid rgba(255,255,255,0.08);">
