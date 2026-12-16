@@ -504,41 +504,28 @@ async function initQuantDataEngine() {
           if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = last00935.v;
           if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = last00865b.v;
 
-          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，讀取證交所即時報價...`);
-
-          if (!MY_WORKER_URL || MY_WORKER_URL === "YOUR_WORKER_URL") {
-            throw new Error("未設定 Worker");
-          }
+          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，讀取盤中即時報價...`);
 
           const r = await fetch(MY_WORKER_URL + "?t=" + Date.now());
-          if (!r.ok) throw new Error("Worker HTTP " + r.status);
-          const j = await r.json();
-          const arr = j.msgArray || [];
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const q = await r.json();
 
-          const parseP = (item) => {
-            if (!item) return null;
-            let p = parseFloat(item.z);
-            if (isNaN(p) || p <= 0) {
-              const bid = parseFloat((item.b || '').split('_')[0]);
-              p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
-            }
-            return (!isNaN(p) && p > 0) ? p : null;
-          };
+          if (q.twii) simInputCache.twii = q.twii;
+          if (q.p2330) simInputCache.p2330 = q.p2330;
+          if (q.p00935) simInputCache.p00935 = q.p00935;
+          if (q.p00865b) simInputCache.p00865b = q.p00865b;
 
-          const pMap = {};
-          arr.forEach(m => { pMap[m.c] = parseP(m); });
-
-          if (pMap['t00']) simInputCache.twii = pMap['t00'];
-          if (pMap['2330']) simInputCache.p2330 = pMap['2330'];
-          if (pMap['00935']) simInputCache.p00935 = pMap['00935'];
-          if (pMap['00865B']) simInputCache.p00865b = pMap['00865B'];
-
-          const tStr = new Date().toTimeString().slice(0, 8);
-          fillInputs(`🟢 已同步台灣證交所即時報價 (${tStr}，可直接微調)`);
+          if (q.twii || q.p2330) {
+            const tStr = new Date().toTimeString().slice(0, 8);
+            fillInputs(`🟢 已同步${q.source || '盤中即時報價'} (${tStr}，可直接微調)`);
+          } else {
+            throw new Error("empty");
+          }
         } catch (_) {
           fillInputs(`✅ 已帶入 data.json 基準價 (${baseDateStr}，盤中轉發忙碌請直接微調)`);
         }
       };
+
 
 
 
