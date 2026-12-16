@@ -972,7 +972,8 @@ ${hardAnchorStr}
 ${JSON.stringify(pitPayload)}`;
 
           const apiHost = "https://generativelanguage." + "googleapis.com";
-          const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"];
+          const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash"];
+
           let apiJson = null;
           let lastErr = "API 呼叫失敗";
 
@@ -1396,8 +1397,9 @@ ${JSON.stringify(simSummary)}`;
                 body: JSON.stringify({
                   contents: [{ parts: [{ text: prompt }] }],
                   generationConfig: {
-                    maxOutputTokens: 2048,
-                    temperature: 0.3
+                    maxOutputTokens: 4096,
+                    temperature: 0.3,
+                    responseMimeType: "application/json"
                   }
                 })
               });
@@ -1417,6 +1419,11 @@ ${JSON.stringify(simSummary)}`;
 
           let rawReply = apiJson.candidates?.[0]?.content?.parts?.[0]?.text || '';
           rawReply = rawReply.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const firstBrace = rawReply.indexOf('{');
+          const lastBrace = rawReply.lastIndexOf('}');
+          if (firstBrace !== -1 && lastBrace !== -1) {
+            rawReply = rawReply.slice(firstBrace, lastBrace + 1);
+          }
           const newSimStruct = JSON.parse(rawReply);
 
           if (Array.isArray(newSimStruct['3_scenarios'])) {
