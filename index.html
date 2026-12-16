@@ -1260,7 +1260,7 @@ ${JSON.stringify(pitPayload)}`;
           };
 
           const prevTwii = getLast(bData['加權指數'] || {});
-          const prev2330 = getLast(bData['台積電(2330)'] || {});
+          const prev2330 = getLast(bData['台積電'] || bData['2330'] || {});
           const prev00935 = getLast(bData['00935'] || {});
           const prev00865b = getLast(bData['00865B'] || {});
 
@@ -1437,11 +1437,13 @@ ${JSON.stringify(simSummary)}`;
               officialRawDataBackup = JSON.parse(JSON.stringify(rawData));
             }
             const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
-            if (rawData.benchmarks['加權指數']) rawData.benchmarks['加權指數'][todayIso] = curTwii;
-            if (rawData.benchmarks['台積電(2330)']) rawData.benchmarks['台積電(2330)'][todayIso] = cur2330;
-            if (rawData.benchmarks['00935']) rawData.benchmarks['00935'][todayIso] = cur00935;
-            if (rawData.benchmarks['00865B']) rawData.benchmarks['00865B'][todayIso] = cur00865b;
-
+            for (const bKey of Object.keys(rawData.benchmarks)) {
+              if (bKey.includes('加權') || bKey.toUpperCase().includes('TWII')) rawData.benchmarks[bKey][todayIso] = curTwii;
+              if (bKey.includes('台積') || bKey.includes('2330')) rawData.benchmarks[bKey][todayIso] = cur2330;
+              if (bKey.includes('00935')) rawData.benchmarks[bKey][todayIso] = cur00935;
+              if (bKey.includes('00865B')) rawData.benchmarks[bKey][todayIso] = cur00865b;
+            }
+            
             // 依盤中漲跌幅同步推算 4 檔主動基金今日預估淨值
             for (const fName of Object.keys(rawData.funds)) {
               const fObj = rawData.funds[fName];
