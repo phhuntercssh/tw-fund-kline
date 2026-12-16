@@ -337,7 +337,7 @@
   
 <script>
 let rawData = null;
-let activeFund = '安聯台灣科技';
+let activeFund = '施羅德台灣樂活A';
 
 let z20Chart, z60Chart, ratioChart, klineChart;
 let z20SeriesMap = {};
@@ -2753,14 +2753,18 @@ function initCharts() {
     });
   }
 
-  topFundSeriesMap['野村優質(累積)'].createPriceLine({
-    price: 100,
-    color: '#ffd54f',
-    lineWidth: 2,
-    lineStyle: LightweightCharts.LineStyle.Solid,
-    axisLabelVisible: true,
-    title: '100'
-  });
+  // 動態抓取預設的 activeFund（施羅德台灣樂活A）繪製 100 基準線，避免寫死名稱報錯
+  const baseLineSeries = topFundSeriesMap[activeFund] || Object.values(topFundSeriesMap)[0];
+  if (baseLineSeries) {
+    baseLineSeries.createPriceLine({
+      price: 100,
+      color: '#ffd54f',
+      lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true,
+      title: '100'
+    });
+  }
 
   mainBenchSeriesMap['00935'] = klineChart.addLineSeries({
     color: LINE_COLORS.f_00935,
