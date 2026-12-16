@@ -1120,9 +1120,12 @@ ${JSON.stringify(pitPayload)}`;
         const b2330 = rawData.benchmarks['台積電'] || rawData.benchmarks['台積電(2330)'] || rawData.benchmarks['2330'] || {};
         const bTwii = rawData.benchmarks['加權指數'] || {};
 
+        // 排除今日盤中暫存日期，確保基準漲跌幅與歷史樣本純粹來自真實收盤日
+        const todayIso = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
         // 取得基準指數最新兩日漲跌幅（標準小數，例如 -0.0772 代表 -7.72%）
         const getLatestBenchRetDec = (bObj) => {
-          const bDates = Object.keys(bObj).sort();
+          const bDates = Object.keys(bObj).filter(d => d < todayIso).sort();
           if (bDates.length < 2) return 0;
           const p0 = Number(bObj[bDates[bDates.length - 2]]);
           const p1 = Number(bObj[bDates[bDates.length - 1]]);
@@ -1141,8 +1144,8 @@ ${JSON.stringify(pitPayload)}`;
         const rTwiiNow = toDecimal(chgTwii, getLatestBenchRetDec(bTwii));
         const r2330Now = toDecimal(chg2330, getLatestBenchRetDec(b2330));
 
-        // 篩選過去 60 個三者皆有收盤價的歷史交易日
-        const fDates = Object.keys(fMap).sort();
+        // 篩選過去 60 個三者皆有真實收盤價的歷史交易日
+        const fDates = Object.keys(fMap).filter(d => d < todayIso).sort();
         const latestFundDate = fDates[fDates.length - 1] || '';
         const histDates = fDates
           .filter(d => d <= latestFundDate && b935[d] && b2330[d] && bTwii[d])
@@ -1201,11 +1204,18 @@ ${JSON.stringify(pitPayload)}`;
           }
         }
 
-        // 限制總曝險 Beta 合理區間 (0.65 ~ 1.45)
+        // 限制總曝險 Beta 合理區間 (0.65 ~ 1.18)，超過上限時依原比例等比收斂，保留各基金專屬權重結構
+        const MAX_BETA = 1.18;
         const betaSum = betas[0] + betas[1] + betas[2];
         let [b0, b1, b2] = betas;
-        if (betaSum < 0.65 || betaSum > 1.45 || b0 < -0.3 || b2 < -0.3) {
+
+        if (betaSum < 0.65 || b0 < -0.3 || b2 < -0.3) {
           b0 = 0.60; b1 = 0.15; b2 = 0.25;
+        } else if (betaSum > MAX_BETA) {
+          const scale = MAX_BETA / betaSum;
+          b0 *= scale;
+          b1 *= scale;
+          b2 *= scale;
         }
 
         // 計算近 5 日平均超額報酬 (Alpha 動能微調，權重 15%)
