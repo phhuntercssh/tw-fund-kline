@@ -471,6 +471,7 @@ async function initQuantDataEngine() {
       let officialBackupStruct = null;
   
       window.autoPrefillMarketData = async function(forceRefresh = false) {
+        const MY_WORKER_URL = "https://twse-quote.newreg.workers.dev";
         const hintEl = document.getElementById('sim-data-hint');
         const fillInputs = (msg) => {
           if (msg) simInputCache.sourceHint = msg;
@@ -483,22 +484,8 @@ async function initQuantDataEngine() {
           }
         };
 
-        const fetchWithTimeout = async (url, ms = 5000) => {
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), ms);
-          try {
-            const res = await fetch(url, { signal: ctrl.signal });
-            clearTimeout(timer);
-            return res;
-          } catch (e) {
-            clearTimeout(timer);
-            throw e;
-          }
-        };
-
         let baseDateStr = '最新';
         try {
-          // 步驟 1：先讀取 data.json 基準價並立刻上畫面
           const dResp = await fetch('./data.json?t=' + Date.now()).then(r => r.json());
           const b = dResp.benchmarks || {};
           const getLast = (obj) => {
@@ -517,76 +504,41 @@ async function initQuantDataEngine() {
           if (!simInputCache.p00935 || forceRefresh) simInputCache.p00935 = last00935.v;
           if (!simInputCache.p00865b || forceRefresh) simInputCache.p00865b = last00865b.v;
 
-          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，背景更新盤中報價...`);
+          fillInputs(`⏳ 已先帶入基準價 (${baseDateStr})，讀取證交所即時報價...`);
 
-          // 步驟 2：透過多組獨立轉發通道抓取 Yahoo v8 Chart 盤中報價
-          const fetchYahooSymbol = async (symbol) => {
-            const yHost = "https://query1.finance." + "yahoo.com";
-            const targetUrl = `${yHost}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d&_=${Date.now()}`;
-
-            // 通道 1：allorigins (JSON 包裝格式，需解析 contents)
-            const tryAllOrigins = async () => {
-              const proxyUrl = "https://api.allorigins." + "win/get?url=" + encodeURIComponent(targetUrl);
-              const r = await fetchWithTimeout(proxyUrl, 5000);
-              if (!r.ok) throw new Error('ao fail');
-              const wrapper = await r.json();
-              const j = JSON.parse(wrapper.contents);
-              const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-              if (typeof price !== 'number' || price <= 0) throw new Error('ao invalid');
-              return Number(price.toFixed(2));
-            };
-
-            // 通道 2：codetabs (直接回傳原始 JSON)
-            const tryCodeTabs = async () => {
-              const proxyUrl = "https://api.codetabs." + "com/v1/proxy?quest=" + encodeURIComponent(targetUrl);
-              const r = await fetchWithTimeout(proxyUrl, 5000);
-              if (!r.ok) throw new Error('ct fail');
-              const j = await r.json();
-              const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-              if (typeof price !== 'number' || price <= 0) throw new Error('ct invalid');
-              return Number(price.toFixed(2));
-            };
-
-            // 通道 3：thingproxy
-            const tryThingProxy = async () => {
-              const proxyUrl = "https://thingproxy.freeboard." + "io/fetch/" + targetUrl;
-              const r = await fetchWithTimeout(proxyUrl, 5000);
-              if (!r.ok) throw new Error('tp fail');
-              const j = await r.json();
-              const price = j?.chart?.result?.[0]?.meta?.regularMarketPrice;
-              if (typeof price !== 'number' || price <= 0) throw new Error('tp invalid');
-              return Number(price.toFixed(2));
-            };
-
-            return await Promise.any([tryAllOrigins(), tryCodeTabs(), tryThingProxy()]);
-          };
-
-          // 4 檔標的同時並行抓取
-          const [pTwii, p2330, p00935, p00865b] = await Promise.allSettled([
-            fetchYahooSymbol('^TWII'),
-            fetchYahooSymbol('2330.TW'),
-            fetchYahooSymbol('00935.TW'),
-            fetchYahooSymbol('00865B.TWO')
-          ]);
-
-          let successCount = 0;
-          if (pTwii.status === 'fulfilled')   { simInputCache.twii = pTwii.value; successCount++; }
-          if (p2330.status === 'fulfilled')   { simInputCache.p2330 = p2330.value; successCount++; }
-          if (p00935.status === 'fulfilled')  { simInputCache.p00935 = p00935.value; successCount++; }
-          if (p00865b.status === 'fulfilled') { simInputCache.p00865b = p00865b.value; successCount++; }
-
-          if (successCount > 0) {
-            const tStr = new Date().toTimeString().slice(0, 8);
-            fillInputs(`🟢 已同步盤中即時報價 (${tStr}，成功 ${successCount}/4 檔，可直接微調)`);
-          } else {
-            throw new Error('all failed');
+          if (!MY_WORKER_URL || MY_WORKER_URL === "YOUR_WORKER_URL") {
+            throw new Error("未設定 Worker");
           }
 
+          const r = await fetch(MY_WORKER_URL + "?t=" + Date.now());
+          if (!r.ok) throw new Error("Worker HTTP " + r.status);
+          const j = await r.json();
+          const arr = j.msgArray || [];
+
+          const parseP = (item) => {
+            if (!item) return null;
+            let p = parseFloat(item.z);
+            if (isNaN(p) || p <= 0) {
+              const bid = parseFloat((item.b || '').split('_')[0]);
+              p = (!isNaN(bid) && bid > 0) ? bid : parseFloat(item.y);
+            }
+            return (!isNaN(p) && p > 0) ? p : null;
+          };
+
+          const pMap = {};
+          arr.forEach(m => { pMap[m.c] = parseP(m); });
+
+          if (pMap['t00']) simInputCache.twii = pMap['t00'];
+          if (pMap['2330']) simInputCache.p2330 = pMap['2330'];
+          if (pMap['00935']) simInputCache.p00935 = pMap['00935'];
+          if (pMap['00865B']) simInputCache.p00865b = pMap['00865B'];
+
+          const tStr = new Date().toTimeString().slice(0, 8);
+          fillInputs(`🟢 已同步台灣證交所即時報價 (${tStr}，可直接微調)`);
         } catch (_) {
           fillInputs(`✅ 已帶入 data.json 基準價 (${baseDateStr}，盤中轉發忙碌請直接微調)`);
         }
       };
-
 
 
 
