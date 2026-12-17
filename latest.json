@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-17 02:00:15 CST",
+  "updated_at": "2026-12-17 08:09:33 CST",
   "latest_market_date": "2026-12-16",
   "baseline_allocation": {
     "主動式基金": 25,
@@ -1154,9 +1154,9 @@
         "twse_foreign_b": 0.56,
         "twse_trust_b": 11.82,
         "twse_dealer_b": 33.75,
-        "tpex_foreign_b": 0,
-        "tpex_trust_b": 0,
-        "tpex_dealer_b": 0
+        "tpex_foreign_b": 0.0,
+        "tpex_trust_b": 0.0,
+        "tpex_dealer_b": 0.0
       }
     ],
     "futures_tx_20d": [
