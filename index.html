@@ -23,7 +23,7 @@
     select, .time-btn { background: #2a2e39; color: #d1d4dc; border: 1px solid #363a45; border-radius: 4px; padding: 2px 7px; font-size: 11.5px; cursor: pointer; outline: none; }
     select:hover, .time-btn:hover { background: #363a45; }
     .time-btn.active { background: #2962ff; color: #fff; border-color: #2962ff; font-weight: 600; }
-    .time-btns { display: flex; gap: 3px; }
+    .time-btns { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
     .custom-dropdown { position: relative; display: inline-block; }
     .dropdown-btn { background: #2a2e39; color: #d1d4dc; border: 1px solid #363a45; border-radius: 4px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
     .dropdown-btn:hover { background: #363a45; }
@@ -52,6 +52,14 @@
     .top-z-rect { position: absolute; top: 0; bottom: 24px; pointer-events: none; z-index: 4; box-sizing: border-box; }
     .top-z-rect-green { background: rgba(0, 230, 118, 0.14); border-left: 1.5px solid rgba(0, 230, 118, 0.88); border-right: 1.5px solid rgba(0, 230, 118, 0.88); }
     .top-z-rect-red { background: rgba(255, 82, 82, 0.14); border-left: 1.5px solid rgba(255, 82, 82, 0.88); border-right: 1.5px solid rgba(255, 82, 82, 0.88); }
+    .regime-layer { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+    .regime-rect { position: absolute; top: 0; bottom: 24px; pointer-events: none; box-sizing: border-box; }
+    .regime-green { background: rgba(0, 230, 118, 0.16); border-left: 1px solid rgba(0, 230, 118, 0.45); border-right: 1px solid rgba(0, 230, 118, 0.45); }
+    .regime-white { background: rgba(255, 255, 255, 0.24); border-left: 1px solid rgba(255, 255, 255, 0.65); border-right: 1px solid rgba(255, 255, 255, 0.65); }
+    .regime-red { background: rgba(255, 82, 82, 0.18); border-left: 1px solid rgba(255, 82, 82, 0.52); border-right: 1px solid rgba(255, 82, 82, 0.52); }
+    .regime-purple { background: rgba(186, 104, 200, 0.28); border-left: 1px solid rgba(206, 147, 216, 0.72); border-right: 1px solid rgba(206, 147, 216, 0.72); }
+    .tt-champ { color: #ffd54f !important; font-weight: 700; background: rgba(255, 213, 79, 0.15); border-radius: 3px; }
+    .time-btn.tooltip-off { background: #37474f; border-color: #ffd54f; color: #ffd54f; font-weight: 600; }
     .ai-nav-btn { background: #1e222d; border: 1px solid #2b2b43; color: #9598a1; padding: 6px 4px; font-size: 11px; border-radius: 4px; cursor: pointer; text-align: center; transition: all 0.2s; white-space: nowrap; }
     .ai-nav-btn:hover { background: #2a2e39; color: #d1d4dc; }
     .ai-nav-btn.active { background: #2962ff; border-color: #2962ff; color: #fff; font-weight: bold; }
@@ -126,7 +134,10 @@
           <button class="time-btn active" data-window="120D">120D</button>
           <button class="time-btn" data-window="1Y">1Y</button>
           <button class="time-btn" data-window="2Y">2Y</button>
+          <button id="btn-prev-quarter" class="time-btn" onclick="window.shiftQuarterWindow(-1)" title="往左移動 1/4 週期">◀ 上1/4</button>
+          <button id="btn-next-quarter" class="time-btn" onclick="window.shiftQuarterWindow(1)" title="往右移動 1/4 週期">下1/4 ▶</button>
           <button id="btn-back-today" class="time-btn" onclick="window.jumpBackToToday()" style="border-color:#00bcd4; color:#80deea;" title="回到最新交易日與預設區間">回今日</button>
+          <button id="btn-toggle-tooltip" class="time-btn" onclick="window.toggleFloatingTooltip()" style="border-color:#ffd54f66; color:#ffd54f;" title="切換顯示或隱藏浮動績效視窗">隱藏浮動</button>
         </div>
       </div>
       <div class="legend-group" id="mainLegend">
@@ -168,10 +179,18 @@
         <span class="legend-item"><span class="line-icon" style="background:#00e676;"></span><span id="z1-short-lbl">15m Z</span></span>
         <span class="legend-item"><span class="line-icon" style="border-top:2px dashed #ff9800; background:none;"></span><span id="z1-long-lbl">40m Z</span></span>
         <span class="legend-item"><span class="line-icon" style="border-top:2px dashed #00bcd4; background:none;"></span>÷台積電</span>
+        <span style="font-size:10px; color:#9598a1; margin-left:4px; display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
+          <span>|</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #00e676; background:rgba(0,230,118,0.22); display:inline-block;"></span>連跌</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ffffff; background:rgba(255,255,255,0.28); display:inline-block;"></span>急跌&gt;5%</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ff5252; background:rgba(255,82,82,0.22); display:inline-block;"></span>漲&gt;15%</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ce93d8; background:rgba(186,104,200,0.32); display:inline-block;"></span>漲&gt;20%</span>
+        </span>
       </div>
     </div>
     <div class="chart-wrapper">
       <div id="chart-z1"></div>
+      <div class="regime-layer" id="z1-regime-layer"></div>
       <div class="vline-layer" id="vline-z1"></div>
     </div>
   </div>
@@ -187,10 +206,18 @@
         <span class="legend-item"><span class="line-icon" style="background:#00e676;"></span><span id="z2-short-lbl">15m Z</span></span>
         <span class="legend-item"><span class="line-icon" style="border-top:2px dashed #ff9800; background:none;"></span><span id="z2-long-lbl">40m Z</span></span>
         <span class="legend-item"><span class="line-icon" style="border-top:2px dashed #ea80fc; background:none;"></span>00935÷00865B</span>
+        <span style="font-size:10px; color:#9598a1; margin-left:4px; display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
+          <span>|</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #00e676; background:rgba(0,230,118,0.22); display:inline-block;"></span>連跌</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ffffff; background:rgba(255,255,255,0.28); display:inline-block;"></span>急跌&gt;5%</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ff5252; background:rgba(255,82,82,0.22); display:inline-block;"></span>漲&gt;15%</span>
+          <span style="display:inline-flex; align-items:center; gap:2px;"><span style="width:8px; height:8px; border:1px solid #ce93d8; background:rgba(186,104,200,0.32); display:inline-block;"></span>漲&gt;20%</span>
+        </span>
       </div>
     </div>
     <div class="chart-wrapper">
       <div id="chart-z2"></div>
+      <div class="regime-layer" id="z2-regime-layer"></div>
       <div class="vline-layer" id="vline-z2"></div>
     </div>
   </div>
@@ -232,8 +259,11 @@ let allHistoricalRatioMaps = {};
 let globalAllDates = [];
 let currentSignalVLines = [];
 let currentTopZoneMarkers = [];
+let currentRegimeZones = [];
+let currentDateIndexMap = new Map();
 let isSyncing = false;
 let isRecalcRatio = false;
+let isTooltipHidden = false;
 let tooltipEl = document.getElementById('tooltip-box');
 let currentHoverDate = null;
 let officialBackupStruct = null;
@@ -1686,8 +1716,8 @@ function initCharts() {
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal, vertLine: { color: '#787b86', style: LightweightCharts.LineStyle.Dashed }, horzLine: { color: '#787b86', style: LightweightCharts.LineStyle.Dashed } },
     rightPriceScale: { borderColor: '#2b2b43', minimumWidth: 60 },
     timeScale: { borderColor: '#2b2b43', timeVisible: false, rightOffset: 2, fixRightEdge: true },
-    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true },
-    handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true }
+    handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true },
+    handleScale: { axisPressedMouseMove: true, mouseWheel: false, pinch: true }
   };
 
   const klineChart = LightweightCharts.createChart(document.getElementById('chart-kline'), Object.assign({}, baseOpts, {
@@ -1725,6 +1755,7 @@ function initCharts() {
   z3Series.r935.createPriceLine({ price: 0, color: '#787b86', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid, axisLabelVisible: true });
 
   charts = [klineChart, z1Chart, z2Chart, z3Chart];
+  const chartElIds = ['chart-kline', 'chart-z1', 'chart-z2', 'chart-z3'];
 
   charts.forEach((c, idx) => {
     c.timeScale().subscribeVisibleLogicalRangeChange(range => {
@@ -1735,6 +1766,7 @@ function initCharts() {
       recalculateMainAndRatioForVisibleRange(range);
       redrawSignalVLines();
       if (typeof window.redrawTopHighlightZones === 'function') window.redrawTopHighlightZones();
+      if (typeof window.redrawSubchartRegimeZones === 'function') window.redrawSubchartRegimeZones();
     });
 
     c.subscribeCrosshairMove(param => {
@@ -1751,7 +1783,11 @@ function initCharts() {
         }
       });
       isSyncing = false;
-      showTooltip(d, param.point);
+      if (isTooltipHidden) {
+        tooltipEl.style.display = 'none';
+        return;
+      }
+      showTooltip(d, param.point, document.getElementById(chartElIds[idx]));
     });
 
     // ★ 已修正：點擊圖表立即連動上方 AI 控制台（手機觸控必備）
@@ -1796,6 +1832,7 @@ function initCharts() {
     });
     redrawSignalVLines();
     if (typeof window.redrawTopHighlightZones === 'function') window.redrawTopHighlightZones();
+    if (typeof window.redrawSubchartRegimeZones === 'function') window.redrawSubchartRegimeZones();
   });
   ['chart-kline', 'chart-z1', 'chart-z2', 'chart-z3'].forEach(id => {
     const el = document.getElementById(id);
@@ -1833,6 +1870,36 @@ function recalculateMainAndRatioForVisibleRange(logicalRange) {
   }
 }
 
+window.shiftQuarterWindow = function(dir) {
+  if (!currentAlignedDates.length || !charts.length) return;
+  const maxIdx = currentAlignedDates.length - 1;
+  const wCfg = WINDOW_CFG[activeWindow] || WINDOW_CFG['120D'];
+  const curRange = charts[0].timeScale().getVisibleLogicalRange();
+  const curFrom = curRange ? curRange.from : Math.max(0, maxIdx - wCfg.days + 1);
+  const curTo = curRange ? curRange.to : maxIdx;
+  const span = Math.max(10, Math.round(curTo - curFrom));
+  const step = Math.max(1, Math.round(span / 4));
+
+  let newFrom = curFrom + dir * step;
+  let newTo = newFrom + span;
+  if (newFrom < 0) {
+    newFrom = 0;
+    newTo = Math.min(maxIdx, span);
+  }
+  if (newTo > maxIdx) {
+    newTo = maxIdx;
+    newFrom = Math.max(0, maxIdx - span);
+  }
+  const targetRange = { from: newFrom, to: newTo };
+  recalculateMainAndRatioForVisibleRange(targetRange);
+  isSyncing = true;
+  charts.forEach(c => c.timeScale().setVisibleLogicalRange(targetRange));
+  isSyncing = false;
+  redrawSignalVLines();
+  if (typeof window.redrawTopHighlightZones === 'function') window.redrawTopHighlightZones();
+  if (typeof window.redrawSubchartRegimeZones === 'function') window.redrawSubchartRegimeZones();
+};
+
 window.jumpBackToToday = function() {
   if (!currentAlignedDates.length || !charts.length) return;
   const wCfg = WINDOW_CFG[activeWindow] || WINDOW_CFG['120D'];
@@ -1849,6 +1916,7 @@ window.jumpBackToToday = function() {
 
   redrawSignalVLines();
   if (typeof window.redrawTopHighlightZones === 'function') window.redrawTopHighlightZones();
+  if (typeof window.redrawSubchartRegimeZones === 'function') window.redrawSubchartRegimeZones();
 
   const allMarketDates = Array.from(rawMarketMap.keys()).sort();
   if (allMarketDates.length && typeof window.syncTopAiConsoleByDate === 'function') {
@@ -1856,61 +1924,176 @@ window.jumpBackToToday = function() {
   }
 };
 
-function showTooltip(dateStr, point) {
-  if (!rawData || !currentAlignedDates.length) return;
+window.toggleFloatingTooltip = function() {
+  isTooltipHidden = !isTooltipHidden;
+  const btn = document.getElementById('btn-toggle-tooltip');
+  if (isTooltipHidden) {
+    tooltipEl.style.display = 'none';
+    if (btn) {
+      btn.textContent = '顯示浮動';
+      btn.classList.add('tooltip-off');
+    }
+  } else {
+    if (btn) {
+      btn.textContent = '隱藏浮動';
+      btn.classList.remove('tooltip-off');
+    }
+  }
+};
+
+function calcPeriodReturnPct(valMap, dateIdx, lookback) {
+  if (!valMap || dateIdx < 0 || dateIdx >= currentAlignedDates.length) return null;
+  const curVal = valMap[currentAlignedDates[dateIdx]];
+  if (typeof curVal !== 'number' || !Number.isFinite(curVal) || curVal <= 0) return null;
+  const baseIdx = dateIdx - lookback;
+  if (baseIdx < 0) return null;
+  let prevVal = null;
+  for (let offset = 0; offset <= 3 && (baseIdx - offset) >= 0; offset++) {
+    const candidate = valMap[currentAlignedDates[baseIdx - offset]];
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0) {
+      prevVal = candidate;
+      break;
+    }
+  }
+  if (prevVal === null) return null;
+  return ((curVal - prevVal) / prevVal) * 100;
+}
+
+function showTooltip(dateStr, point, chartEl) {
+  if (isTooltipHidden || !rawData || !currentAlignedDates.length) return;
   const rawD = String(dateStr);
-  const b935 = getBenchmarkMap('00935')[rawD];
-  const b865 = getBenchmarkMap('00865B')[rawD];
-  const b2330 = getBenchmarkMap('2330')[rawD];
-  const twii = getBenchmarkMap('TWII')[rawD];
-  const f1 = getFundMap('安聯台灣科技')[rawD];
-  const f2 = getFundMap('野村優質(累積)')[rawD];
-  const f3 = getFundMap('施羅德台灣樂活A')[rawD];
-  const f4 = getFundMap('野村台灣運籌')[rawD];
+  const dateIdx = currentDateIndexMap.has(rawD) ? currentDateIndexMap.get(rawD) : currentAlignedDates.indexOf(rawD);
+  if (dateIdx < 0) return;
+
+  const twiiMap = getBenchmarkMap('TWII');
+  const twii = twiiMap[rawD];
+  const twii1d = calcPeriodReturnPct(twiiMap, dateIdx, 1);
+  const twii1dTxt = twii1d != null ? ` (${twii1d >= 0 ? '+' : ''}${twii1d.toFixed(2)}%)` : '';
+
+  const assets = [
+    { label: '安聯科技', color: '#ff9100', map: getFundMap('安聯台灣科技') },
+    { label: '野村優質', color: '#ffd54f', map: getFundMap('野村優質(累積)') },
+    { label: '施羅德樂活', color: '#ff4081', map: getFundMap('施羅德台灣樂活A') },
+    { label: '野村運籌', color: '#aed581', map: getFundMap('野村台灣運籌') },
+    { label: '00935', color: '#00bcd4', map: getBenchmarkMap('00935') },
+    { label: '00865B', color: '#d500f9', map: getBenchmarkMap('00865B') }
+  ];
+
+  const periods = [
+    { label: '單日', days: 1 },
+    { label: '5日', days: 5 },
+    { label: '15日', days: 15 },
+    { label: '60日', days: 60 },
+    { label: '120日', days: 120 }
+  ];
+
+  const rowsHtml = periods.map((p, rIdx) => {
+    const vals = assets.map(a => calcPeriodReturnPct(a.map, dateIdx, p.days));
+    let maxVal = -Infinity;
+    vals.forEach(v => { if (v !== null && v > maxVal) maxVal = v; });
+    const hasChamp = maxVal > -Infinity;
+
+    const cells = vals.map(v => {
+      if (v === null) return '<td class="neu">-</td>';
+      const isChamp = hasChamp && Math.abs(v - maxVal) < 1e-9;
+      const sign = v >= 0 ? '+' : '';
+      const clsName = isChamp ? 'tt-champ' : (v >= 0 ? 'pos' : 'neg');
+      const crown = isChamp ? '👑' : '';
+      return `<td class="${clsName}">${crown}${sign}${v.toFixed(2)}%</td>`;
+    }).join('');
+
+    return `<tr class="${rIdx % 2 === 1 ? 'tt-highlight' : ''}"><td><b>${p.label}</b></td>${cells}</tr>`;
+  }).join('');
 
   const zVal = (map, d) => (map && typeof map[d] === 'number') ? map[d].toFixed(2) : '-';
   const cls = (v) => v === '-' ? 'neu' : (Number(v) >= 0 ? 'pos' : 'neg');
-
   const z1s = zVal(zValMaps.z1S, rawD), z1l = zVal(zValMaps.z1L, rawD);
   const z2s = zVal(zValMaps.z2S, rawD), z2l = zVal(zValMaps.z2L, rawD);
   const z2b = zVal(zValMaps.z2B, rawD);
 
+  const headerCells = assets.map(a => `<th style="color:${a.color};">${a.label}</th>`).join('');
   tooltipEl.innerHTML = `
-    <div class="tt-date"><span>${rawD}</span><span style="color:#ffd54f;">大盤 ${twii != null ? twii.toLocaleString() : '-'}</span></div>
+    <div class="tt-date">
+      <span>${rawD}</span>
+      <span style="color:#ffd54f;">大盤 ${twii != null ? twii.toLocaleString() : '-'}${twii1dTxt}</span>
+    </div>
     <table class="tt-table">
-      <thead><tr><th>指標</th><th style="color:#ff9100;">安聯</th><th style="color:#ffd54f;">野村優質</th><th style="color:#ff4081;">施羅德</th><th style="color:#aed581;">野村運籌</th><th style="color:#00bcd4;">00935</th></tr></thead>
-      <tbody>
-        <tr><td>淨值/價</td><td>${f1!=null?f1.toFixed(2):'-'}</td><td>${f2!=null?f2.toFixed(2):'-'}</td><td>${f3!=null?f3.toFixed(2):'-'}</td><td>${f4!=null?f4.toFixed(2):'-'}</td><td>${b935!=null?b935.toFixed(2):'-'}</td></tr>
-        <tr class="tt-highlight"><td>台積/短債</td><td colspan="3" style="text-align:center;">2330: <b>${b2330!=null?b2330.toFixed(1):'-'}</b></td><td colspan="2" style="text-align:center;">865B: <b>${b865!=null?b865.toFixed(2):'-'}</b></td></tr>
-      </tbody>
+      <thead><tr><th>週期</th>${headerCells}</tr></thead>
+      <tbody>${rowsHtml}</tbody>
     </table>
     <div style="margin-top:4px; border-top:1px solid #2b2b43; padding-top:3px; font-size:10.5px; display:flex; justify-content:space-between; gap:10px;">
       <span>主動÷935 Z：<b class="${cls(z1s)}">${z1s}</b> / <b class="${cls(z1l)}">${z1l}</b></span>
       <span>攻守 Z：<b class="${cls(z2s)}">${z2s}</b> / <b class="${cls(z2l)}">${z2l}</b></span>
-    </div>
-    <div style="font-size:10.5px; color:#ea80fc; text-align:right;">主軸 00935÷00865B Z：<b>${z2b}</b></div>`;
+      <span style="color:#ea80fc;">935÷865B Z：<b>${z2b}</b></span>
+    </div>`;
 
   tooltipEl.style.display = 'block';
-  const ttW = tooltipEl.offsetWidth || 260, ttH = tooltipEl.offsetHeight || 110;
-  const x = Math.min(window.innerWidth - ttW - 12, point.x + 18);
-  const y = Math.max(12, Math.min(window.innerHeight - ttH - 12, point.y + 18));
-  tooltipEl.style.left = x + 'px';
-  tooltipEl.style.top = y + 'px';
+  const ttW = tooltipEl.offsetWidth || 380, ttH = tooltipEl.offsetHeight || 165;
+  const rect = chartEl ? chartEl.getBoundingClientRect() : { left: 0, top: 0 };
+  const clientX = rect.left + point.x;
+  const clientY = rect.top + point.y;
+  const x = (clientX + 18 + ttW > window.innerWidth - 8)
+    ? Math.max(8, clientX - ttW - 18)
+    : Math.max(8, clientX + 18);
+  const y = Math.max(10, Math.min(window.innerHeight - ttH - 10, clientY + 14));
+  tooltipEl.style.left = Math.round(x) + 'px';
+  tooltipEl.style.top = Math.round(y) + 'px';
+}
+
+function getChartPlotWidth(chart, fallbackElId) {
+  const ts = chart.timeScale();
+  if (typeof ts.width === 'function') {
+    const w = ts.width();
+    if (w > 0) return w;
+  }
+  const el = document.getElementById(fallbackElId);
+  return el ? Math.max(0, el.clientWidth - 62) : 0;
+}
+
+function getBarSpacingPx(ts, sampleIdx) {
+  if (typeof ts.logicalToCoordinate === 'function' && sampleIdx != null) {
+    const a = ts.logicalToCoordinate(sampleIdx);
+    const b = ts.logicalToCoordinate(sampleIdx + 1);
+    if (a != null && b != null && Math.abs(b - a) > 0.1) return Math.abs(b - a);
+  }
+  return (ts.options && ts.options().barSpacing) ? ts.options().barSpacing : 6;
+}
+
+function resolveZoneCoords(ts, z, plotW) {
+  let x1 = (typeof ts.logicalToCoordinate === 'function' && z.startIdx != null) ? ts.logicalToCoordinate(z.startIdx) : null;
+  let x2 = (typeof ts.logicalToCoordinate === 'function' && z.endIdx != null) ? ts.logicalToCoordinate(z.endIdx) : null;
+  if (x1 == null && z.startDate) x1 = ts.timeToCoordinate(z.startDate);
+  if (x2 == null && z.endDate) x2 = ts.timeToCoordinate(z.endDate);
+  if (x1 == null && x2 == null) return null;
+  if (x1 == null) x1 = x2;
+  if (x2 == null) x2 = x1;
+  const barStep = getBarSpacingPx(ts, z.startIdx);
+  const rawLeft = Math.min(x1, x2) - barStep * 0.48;
+  const rawRight = Math.max(x1, x2) + barStep * 0.48;
+  if (rawRight <= 0 || rawLeft >= plotW) return null;
+  const left = Math.max(0, rawLeft);
+  const right = Math.min(plotW, rawRight);
+  const width = Math.max(2, right - left);
+  return { left, width };
 }
 
 function redrawSignalVLines() {
-  const layers = ['vline-main', 'vline-z1', 'vline-z2', 'vline-z3'].map(id => document.getElementById(id));
+  const layerIds = ['vline-main', 'vline-z1', 'vline-z2', 'vline-z3'];
+  const chartIds = ['chart-kline', 'chart-z1', 'chart-z2', 'chart-z3'];
+  const layers = layerIds.map(id => document.getElementById(id));
   layers.forEach(l => { if (l) l.innerHTML = ''; });
   if (!charts.length || !currentSignalVLines.length) return;
   const ts = charts[0].timeScale();
+  const plotW = getChartPlotWidth(charts[0], chartIds[0]);
   currentSignalVLines.forEach(item => {
-    const x = ts.timeToCoordinate(item.date);
-    if (x == null || x < 0) return;
+    let x = (typeof ts.logicalToCoordinate === 'function' && item.idx != null) ? ts.logicalToCoordinate(item.idx) : ts.timeToCoordinate(item.date);
+    if (x == null || x < 0 || x > plotW) return;
+    const leftPx = Math.round(x) + 'px';
     layers.forEach(l => {
       if (!l) return;
       const div = document.createElement('div');
       div.className = 'vline';
-      div.style.left = Math.round(x) + 'px';
+      div.style.left = leftPx;
       div.style.borderLeft = item.style;
       l.appendChild(div);
     });
@@ -1923,26 +2106,162 @@ window.redrawTopHighlightZones = function() {
   layer.innerHTML = '';
   if (!charts.length || !currentTopZoneMarkers.length) return;
   const ts = charts[0].timeScale();
-  const barStep = ts.options().barSpacing || 6;
+  const plotW = getChartPlotWidth(charts[0], 'chart-kline');
   currentTopZoneMarkers.forEach(z => {
-    const x1 = ts.timeToCoordinate(z.startDate);
-    const x2 = ts.timeToCoordinate(z.endDate);
-    if (x1 == null && x2 == null) return;
-    const left = Math.max(0, (x1 ?? x2) - barStep * 0.45);
-    const right = (x2 ?? x1) + barStep * 0.45;
-    const w = Math.max(3, right - left);
+    const box = resolveZoneCoords(ts, z, plotW);
+    if (!box) return;
     const rect = document.createElement('div');
     rect.className = z.type === 'green' ? 'top-z-rect top-z-rect-green' : 'top-z-rect top-z-rect-red';
-    rect.style.left = Math.round(left) + 'px';
-    rect.style.width = Math.round(w) + 'px';
+    rect.style.left = Math.round(box.left) + 'px';
+    rect.style.width = Math.round(box.width) + 'px';
     layer.appendChild(rect);
   });
 };
 
+window.redrawSubchartRegimeZones = function() {
+  const targets = [
+    { layerId: 'z1-regime-layer', chart: charts[1], chartElId: 'chart-z1' },
+    { layerId: 'z2-regime-layer', chart: charts[2], chartElId: 'chart-z2' }
+  ];
+  targets.forEach(t => {
+    const layer = document.getElementById(t.layerId);
+    if (!layer) return;
+    layer.innerHTML = '';
+    if (!t.chart || !currentRegimeZones.length) return;
+    const ts = t.chart.timeScale();
+    const plotW = getChartPlotWidth(t.chart, t.chartElId);
+    currentRegimeZones.forEach(z => {
+      const box = resolveZoneCoords(ts, z, plotW);
+      if (!box) return;
+      const rect = document.createElement('div');
+      rect.className = `regime-rect regime-${z.type}`;
+      rect.style.left = Math.round(box.left) + 'px';
+      rect.style.width = Math.round(box.width) + 'px';
+      layer.appendChild(rect);
+    });
+  });
+};
+
+function detectMarketRegimeZones(allDates) {
+  const twiiMap = getBenchmarkMap('TWII');
+  const n = allDates.length;
+  if (!n) return [];
+  const prices = allDates.map(d => {
+    const v = twiiMap[d];
+    return (typeof v === 'number' && Number.isFinite(v) && v > 0) ? v : null;
+  });
+
+  const isConsecDown = new Array(n).fill(false);
+  const isSharpDrop = new Array(n).fill(false);
+  const isRally15 = new Array(n).fill(false);
+  const isRally20 = new Array(n).fill(false);
+
+  // 1) 連續下跌 >= 3 個交易日（綠色透明底）
+  let downStart = -1, downCount = 0;
+  for (let i = 1; i < n; i++) {
+    if (prices[i] != null && prices[i - 1] != null && prices[i] < prices[i - 1]) {
+      if (downCount === 0) downStart = i;
+      downCount++;
+    } else {
+      if (downCount >= 3) {
+        for (let k = downStart; k < i; k++) isConsecDown[k] = true;
+      }
+      downCount = 0;
+      downStart = -1;
+    }
+  }
+  if (downCount >= 3) {
+    for (let k = downStart; k < n; k++) isConsecDown[k] = true;
+  }
+
+  // 2) 急跌 > 5%（白色透明底：近 5 個交易日自高點回落超過 5%）
+  for (let i = 1; i < n; i++) {
+    if (prices[i] == null) continue;
+    let maxVal = -Infinity, maxIdx = -1;
+    const lookStart = Math.max(0, i - 5);
+    for (let j = lookStart; j < i; j++) {
+      if (prices[j] != null && prices[j] > maxVal) {
+        maxVal = prices[j];
+        maxIdx = j;
+      }
+    }
+    if (maxVal > 0 && (prices[i] - maxVal) / maxVal < -0.05) {
+      for (let k = maxIdx + 1; k <= i; k++) isSharpDrop[k] = true;
+    }
+  }
+
+  // 3) 波段上漲 > 15%（紅底）與 > 20%（紫底）；自波段高點回檔 > 5% 時重設低點
+  let swingLow = null;
+  let swingHigh = null;
+  for (let i = 0; i < n; i++) {
+    const p = prices[i];
+    if (p == null) continue;
+    if (swingLow === null) {
+      swingLow = p;
+      swingHigh = p;
+      continue;
+    }
+    if (p > swingHigh) swingHigh = p;
+    if (swingHigh > 0 && (p - swingHigh) / swingHigh < -0.05) {
+      swingLow = p;
+      swingHigh = p;
+      continue;
+    }
+    if (p < swingLow) {
+      swingLow = p;
+      swingHigh = p;
+    }
+    const gain = (p - swingLow) / swingLow;
+    if (gain > 0.20) {
+      isRally20[i] = true;
+    } else if (gain > 0.15) {
+      isRally15[i] = true;
+    }
+  }
+
+  // 合併連續區段（優先順序：急跌>5%白 > 連跌綠 > 漲>20%紫 > 漲>15%紅）
+  const dayType = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    if (isSharpDrop[i]) dayType[i] = 'white';
+    else if (isConsecDown[i]) dayType[i] = 'green';
+    else if (isRally20[i]) dayType[i] = 'purple';
+    else if (isRally15[i]) dayType[i] = 'red';
+  }
+
+  const zones = [];
+  let curType = null, curStart = -1;
+  for (let i = 0; i < n; i++) {
+    if (dayType[i] !== curType) {
+      if (curType !== null) {
+        zones.push({
+          type: curType,
+          startIdx: curStart,
+          endIdx: i - 1,
+          startDate: allDates[curStart],
+          endDate: allDates[i - 1]
+        });
+      }
+      curType = dayType[i];
+      curStart = i;
+    }
+  }
+  if (curType !== null) {
+    zones.push({
+      type: curType,
+      startIdx: curStart,
+      endIdx: n - 1,
+      startDate: allDates[curStart],
+      endDate: allDates[n - 1]
+    });
+  }
+  return zones;
+}
+
 function detectAndDrawPatternLines(wCfg, allDates, visibleDates) {
   currentSignalVLines = [];
   currentTopZoneMarkers = [];
-  const visSet = new Set(visibleDates);
+  currentRegimeZones = detectMarketRegimeZones(allDates);
+
   const fMap = getFundMap(activeFund);
   const b865 = getBenchmarkMap('00865B');
   const b935 = getBenchmarkMap('00935');
@@ -1951,15 +2270,15 @@ function detectAndDrawPatternLines(wCfg, allDates, visibleDates) {
   const zShort935 = calcRollingZScore(r935, allDates, wCfg.zShort);
   const zLong935 = calcRollingZScore(r935, allDates, wCfg.zLong);
 
-  // 高點/低點轉折線（15m / 40m）
+  // 高點/低點轉折線（保留全歷史，平移 1/4 週期時仍可完整顯示）
   const pushPeakTrough = (zMap, highColor, lowColor) => {
     let prev = null;
-    allDates.forEach(d => {
+    allDates.forEach((d, i) => {
       const v = zMap[d];
       if (typeof v !== 'number') return;
-      if (prev !== null && visSet.has(d)) {
-        if (prev < 2.0 && v >= 2.0) currentSignalVLines.push({ date: d, style: `1px dashed ${highColor}` });
-        else if (prev > -2.0 && v <= -2.0) currentSignalVLines.push({ date: d, style: `1px dashed ${lowColor}` });
+      if (prev !== null) {
+        if (prev < 2.0 && v >= 2.0) currentSignalVLines.push({ idx: i, date: d, style: `1px dashed ${highColor}` });
+        else if (prev > -2.0 && v <= -2.0) currentSignalVLines.push({ idx: i, date: d, style: `1px dashed ${lowColor}` });
       }
       prev = v;
     });
@@ -1970,16 +2289,24 @@ function detectAndDrawPatternLines(wCfg, allDates, visibleDates) {
   pushPeakTrough(zS, '#ffd54f', '#00e676');
   pushPeakTrough(zL, '#ff9100', '#00bcd4');
 
-  // 突破 -2.0 與 貫穿 +2.0 區塊偵測（使用 Z2_SIGNAL_FUNDS 攻守雷達）
+  // 主圖：突破 -2.0 與 貫穿 +2.0 區塊偵測（保留全歷史）
   const signalMaps = Z2_SIGNAL_FUNDS.map(fn => {
     const rm = calcRatioMap(getFundMap(fn), b865, allDates);
     return calcRollingZScore(rm, allDates, wCfg.zShort);
   });
-  let gStart = null, rStart = null;
-  const flushZone = (type, s, e) => {
-    if (s && e && (visSet.has(s) || visSet.has(e))) currentTopZoneMarkers.push({ type, startDate: s, endDate: e });
+  let gStartIdx = -1, rStartIdx = -1;
+  const flushZone = (type, sIdx, eIdx) => {
+    if (sIdx >= 0 && eIdx >= sIdx) {
+      currentTopZoneMarkers.push({
+        type,
+        startIdx: sIdx,
+        endIdx: eIdx,
+        startDate: allDates[sIdx],
+        endDate: allDates[eIdx]
+      });
+    }
   };
-  allDates.forEach(d => {
+  allDates.forEach((d, i) => {
     let cntLow = 0, cntHigh = 0;
     signalMaps.forEach(m => {
       const v = m[d];
@@ -1989,17 +2316,24 @@ function detectAndDrawPatternLines(wCfg, allDates, visibleDates) {
       }
     });
     if (cntLow >= 3 || (zShort935[d] <= -2.0 && cntLow >= 2)) {
-      if (!gStart) gStart = d;
-    } else if (gStart) { flushZone('green', gStart, d); gStart = null; }
+      if (gStartIdx < 0) gStartIdx = i;
+    } else if (gStartIdx >= 0) {
+      flushZone('green', gStartIdx, i - 1);
+      gStartIdx = -1;
+    }
     if (cntHigh >= 3 || (zLong935[d] >= 2.0 && cntHigh >= 2)) {
-      if (!rStart) rStart = d;
-    } else if (rStart) { flushZone('red', rStart, d); rStart = null; }
+      if (rStartIdx < 0) rStartIdx = i;
+    } else if (rStartIdx >= 0) {
+      flushZone('red', rStartIdx, i - 1);
+      rStartIdx = -1;
+    }
   });
-  if (gStart) flushZone('green', gStart, allDates[allDates.length - 1]);
-  if (rStart) flushZone('red', rStart, allDates[allDates.length - 1]);
+  if (gStartIdx >= 0) flushZone('green', gStartIdx, allDates.length - 1);
+  if (rStartIdx >= 0) flushZone('red', rStartIdx, allDates.length - 1);
 
   redrawSignalVLines();
   window.redrawTopHighlightZones();
+  window.redrawSubchartRegimeZones();
 }
 
 function renderAll() {
@@ -2021,6 +2355,7 @@ function renderAll() {
   const visCount = Math.min(wCfg.days, allDates.length);
   const startIdx = Math.max(0, allDates.length - visCount);
   currentAlignedDates = allDates;
+  currentDateIndexMap = new Map(allDates.map((d, i) => [d, i]));
 
   const fMap = getFundMap(activeFund);
   const b935 = getBenchmarkMap('00935');
