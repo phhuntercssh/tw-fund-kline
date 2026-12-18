@@ -1557,7 +1557,14 @@ async function initQuantDataEngine() {
     if (rawRes) {
       rawMarketMap = new Map(Object.entries(rawRes));
     }
-    const localCache = JSON.parse(localStorage.getItem('user_ai_history_cache') || '{}');
+    
+    let localCache = {};
+    try {
+      localCache = JSON.parse(localStorage.getItem('user_ai_history_cache') || '{}');
+    } catch (err) {
+      console.warn('user_ai_history_cache 解析失敗，已略過:', err);
+    }
+    
     window.aiHistoryMap = Object.assign({}, histRes || {}, localCache);
 
     // 預留掛勾：若專案已有 active_etf.json，立即點亮頂部切換鈕與提示燈號
