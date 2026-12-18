@@ -605,16 +605,16 @@ def compute_swing_signals(
     price_dict, rank_120d_map, target_type="00981A", tsmc_state_map=None
 ):
   """
-    升級版五階段波段轉折引擎（兼顧「早期轉弱預警」與「底部完成測試右側訊號」）：
-    回傳純數字陣列：[收盤價, 波段漲幅%, 高點回撤%, 轉折代碼]
-    代碼定義：
-       0: 趨勢行進中
-       1: 🟢 多頭技術性回測買點（守季線）
-       2: 🟢 底部完成測試（不再破底＋連兩日站穩翻揚月線＋收紅＋台積電非空頭）
-      -1: 🔴 波段漲幅滿足／過熱警戒
-      -3: ⚠️ 早期動能轉弱預警（跌破月線且月線下彎，提早避開主跌段）
-      -2: 🛑 系統性大回檔主跌段（仍在破底且壓在月線下，切勿接刀）
-    """
+  五階段波段轉折引擎（兼顧「早期轉弱預警」與「底部完成測試右側訊號」）：
+  回傳純數字陣列：[收盤價, 波段漲幅%, 高點回撤%, 轉折代碼]
+  代碼定義：
+     0: 趨勢行進中
+     1: 🟢 多頭技術性回測買點（守季線）
+     2: 🟢 底部完成測試（不再破底＋連兩日站穩翻揚月線＋當日收紅＋台積電非空頭）
+    -1: 🔴 波段漲幅滿足／過熱警戒
+    -3: ⚠️ 早期動能轉弱預警（跌破月線且月線下彎，提早避開主跌段）
+    -2: 🛑 系統性大回檔主跌段（仍在破底且壓在月線下，切勿接刀）
+  """
   profiles = {
       "00935": {
           "rally_warn": 0.25,
@@ -649,7 +649,7 @@ def compute_swing_signals(
     ma60 = sum(win_60) / len(win_60)
     ma20 = sum(win_20) / len(win_20)
 
-    # 計算 3 日前的 20MA，用來判斷月線斜率是否翻揚或下彎
+    # 3 日前的 20MA，判斷月線斜率是否翻揚或下彎
     prev_win_20 = closes[max(0, i - 22) : max(1, i - 2)]
     prev_ma20 = sum(prev_win_20) / len(prev_win_20)
     ma20_rising = ma20 > prev_ma20
@@ -657,7 +657,6 @@ def compute_swing_signals(
 
     cur = closes[i]
     low_10d = min(win_10)
-    # 判斷近 10 日是否已經止跌（沒有再創 90 日新低，且脫離最低點超過 3.5%）
     no_new_low = (low_10d > s_low) or (cur >= s_low * 1.035)
 
     rally = (cur - s_low) / s_low if s_low > 0 else 0.0
@@ -668,7 +667,7 @@ def compute_swing_signals(
     above_ma20 = cur >= ma20
 
     # ★ code = 2 右側買點三重濾網：
-    # (1) 當日不可收黑（擋掉 12/04 這種大跌日因月線滯後誤亮買點）
+    # (1) 當日不可收黑（擋掉 2026-12-04 類型長黑大跌日因月線斜率滯後誤亮買點）
     day_ret = (
         (cur - closes[i - 1]) / closes[i - 1]
         if (i >= 1 and closes[i - 1] > 0)
@@ -689,7 +688,6 @@ def compute_swing_signals(
     )
 
     code = 0
-    # 1. 【底部完成測試 (code = 2)】
     if (
         (dd <= -0.18 or r120 <= 25.0)
         and no_new_low
@@ -699,22 +697,14 @@ def compute_swing_signals(
         and tsmc_not_bearish
     ):
       code = 2
-
-    # 2. 【系統性大回檔主跌段 (code = -2)】：深幅回檔且仍壓在 20MA 之下（尚未完成底部測試）
     elif (dd <= cfg["mdd_warn"] or (dd < cfg["pb_max"] and not above_ma60)) and (
         not above_ma20
     ):
       code = -2
-
-    # 3. 【早期動能轉弱預警 (code = -3)】：高點剛回落 -5% ~ -18%，但已跌破 20MA 且月線下彎
     elif (-0.18 < dd <= -0.05) and (not above_ma20) and ma20_falling:
       code = -3
-
-    # 4. 【多頭正常技術性回測買點 (code = 1)】：季線之上正常回檔
     elif cfg["pb_max"] <= dd <= cfg["pb_min"] and above_ma60:
       code = 1
-
-    # 5. 【波段漲幅滿足/過熱警戒 (code = -1)】
     elif rally >= cfg["rally_max"] or (
         rally >= cfg["rally_warn"] and r120 >= 80.0
     ):
@@ -728,6 +718,212 @@ def compute_swing_signals(
     ]
   return signals
 
+
+# ==========================================
+# 共用核心：方案 A 統一 Z-Score 計算引擎（與前端 index.html 100% 同步）
+# ==========================================
+ACTIVE_ETF_FILE = globals().get("ACTIVE_ETF_FILE", "active_etf.json")
+
+
+def calc_unified_zscore_map(
+    series_a, series_b, window=15, ema_span=3, cutoff_date=None
+):
+  """
+  全站統一 Z-Score 演算法：
+    - 短週期 (window <= 20)：3 日 EMA 平滑 + 60 日均線防塌陷錨定 (0.8 * M_win + 0.2 * M_60)
+    - 長週期 (window > 20)：原始比值滾動 Z-Score（避免過度鈍化）
+  """
+  if not isinstance(series_a, dict) or not isinstance(series_b, dict):
+    return {}
+  cd = sorted(
+      d
+      for d in (set(series_a.keys()) & set(series_b.keys()))
+      if (cutoff_date is None or d <= cutoff_date)
+      and series_a.get(d) is not None
+      and series_b.get(d) is not None
+      and float(series_a[d]) > 0
+      and float(series_b[d]) > 0
+  )
+  if len(cd) < window:
+    return {}
+
+  rats = [float(series_a[d]) / float(series_b[d]) for d in cd]
+  use_smooth_anchor = window <= 20
+
+  if use_smooth_anchor:
+    alpha = 2.0 / (ema_span + 1.0)
+    vals = []
+    ema_v = rats[0]
+    for r in rats:
+      ema_v = alpha * r + (1.0 - alpha) * ema_v
+      vals.append(ema_v)
+  else:
+    vals = rats
+
+  z_map = {}
+  for i in range(window - 1, len(cd)):
+    sl = vals[i - window + 1 : i + 1]
+    m_short = sum(sl) / float(window)
+    std = math.sqrt(sum((x - m_short) ** 2 for x in sl) / float(window))
+    if use_smooth_anchor and i >= 59:
+      m_60 = sum(vals[i - 59 : i + 1]) / 60.0
+      m = 0.8 * m_short + 0.2 * m_60
+    else:
+      m = m_short
+    z_map[cd[i]] = round((vals[i] - m) / std, 2) if std > 1e-12 else 0.0
+  return z_map
+
+
+def calc_pair_zscores_plan_a(
+    series_a, series_b, last_n=30, ema_span=3, cutoff_date=None
+):
+  """方案 A 多尺度 Z-Score 快照（與圖表統一公式，不依賴舊版 calc_pair_zscores）"""
+  z15_map = calc_unified_zscore_map(
+      series_a, series_b, window=15, ema_span=ema_span, cutoff_date=cutoff_date
+  )
+  z40_map = calc_unified_zscore_map(
+      series_a, series_b, window=40, ema_span=ema_span, cutoff_date=cutoff_date
+  )
+  z60_map = calc_unified_zscore_map(
+      series_a, series_b, window=60, ema_span=ema_span, cutoff_date=cutoff_date
+  )
+  z120_map = calc_unified_zscore_map(
+      series_a, series_b, window=120, ema_span=ema_span, cutoff_date=cutoff_date
+  )
+
+  all_d = sorted(set(z15_map.keys()) | set(z40_map.keys()) | set(z60_map.keys()))
+  latest_d = all_d[-1] if all_d else None
+  tail_d = all_d[-last_n:] if all_d else []
+
+  return {
+      "latest_date": latest_d,
+      "formula_short": f"EMA{ema_span}+M60_anchor",
+      "formula_long": "raw",
+      "z15_now": z15_map.get(latest_d) if latest_d else None,
+      "z40_now": z40_map.get(latest_d) if latest_d else None,
+      "z60_now": z60_map.get(latest_d) if latest_d else None,
+      "z120_now": z120_map.get(latest_d) if latest_d else None,
+      "tail_dates": tail_d,
+      "z15_series": [z15_map.get(d) for d in tail_d],
+      "z40_series": [z40_map.get(d) for d in tail_d],
+      "z60_series": [z60_map.get(d) for d in tail_d],
+  }
+
+
+def calc_composite_fund_nav_series(merged_all, cutoff_date=None):
+  """
+  建立「四檔主動基金等權重日報酬合成指數」（避免單一基金缺漏或除息造成失真），
+  供方案 A 股內輪動副軸（四檔平均 ÷ 00935）進行一致且可驗證的 Z-Score 計算。
+  """
+  all_dates = sorted(
+      set().union(
+          *(
+              [
+                  d
+                  for d in (merged_all.get(fn, {}) or {}).keys()
+                  if cutoff_date is None or d <= cutoff_date
+              ]
+              for fn in FUNDS
+          )
+      )
+  )
+  if not all_dates:
+    return {}
+
+  idx_val = 100.0
+  comp_map = {all_dates[0]: round(idx_val, 6)}
+  for i in range(1, len(all_dates)):
+    prev_d, cur_d = all_dates[i - 1], all_dates[i]
+    rets = []
+    for fn in FUNDS:
+      fm = merged_all.get(fn, {})
+      p0, p1 = fm.get(prev_d), fm.get(cur_d)
+      if p0 and p1 and float(p0) > 0 and float(p1) > 0:
+        rets.append((float(p1) / float(p0)) - 1.0)
+    if rets:
+      idx_val *= 1.0 + (sum(rets) / len(rets))
+    comp_map[cur_d] = round(idx_val, 6)
+  return comp_map
+
+
+# ==========================================
+# 預留掛勾：讀取 active_etf.json（主動式 ETF 防禦水位，無檔案時靜默略過）
+# ==========================================
+def load_active_etf_snapshot(target_date, path=ACTIVE_ETF_FILE):
+  """
+  從獨立腳本產出的 active_etf.json 讀取 <= target_date 的最新一筆法人防禦溫度計數據。
+  嚴格防未來函數；檔案尚未建立或格式異常時回傳 None，不中斷主系統流程。
+  """
+  if not path or not os.path.exists(path):
+    return None
+  try:
+    with open(path, "r", encoding="utf-8") as f:
+      payload = json.load(f)
+    comp = payload.get("composite", [])
+    if not isinstance(comp, list) or not comp:
+      return None
+    valid_rows = [
+        r
+        for r in comp
+        if isinstance(r, dict)
+        and r.get("date")
+        and (not target_date or r["date"] <= target_date)
+    ]
+    if not valid_rows:
+      return None
+    valid_rows.sort(key=lambda x: x["date"])
+    latest = valid_rows[-1]
+    prev = valid_rows[-2] if len(valid_rows) >= 2 else None
+
+    # 計算單日防禦現金變動（供判讀右側回補訊號）
+    cash_chg_1d = None
+    if (
+        prev
+        and latest.get("nav_w_cash_pct") is not None
+        and prev.get("nav_w_cash_pct") is not None
+    ):
+      cash_chg_1d = round(
+          float(latest["nav_w_cash_pct"]) - float(prev["nav_w_cash_pct"]), 2
+      )
+
+    # 同步擷取各檔最新真實防禦現金比（若有）
+    per_etf = {}
+    etfs_obj = payload.get("etfs", {})
+    if isinstance(etfs_obj, dict):
+      for sym, rows in etfs_obj.items():
+        if not isinstance(rows, list):
+          continue
+        vr = [
+            x
+            for x in rows
+            if isinstance(x, dict)
+            and x.get("date")
+            and (not target_date or x["date"] <= target_date)
+        ]
+        if vr:
+          vr.sort(key=lambda x: x["date"])
+          per_etf[sym] = {
+              "date": vr[-1]["date"],
+              "true_defensive_cash_pct": vr[-1].get("true_defensive_cash_pct"),
+              "offensive_weight": vr[-1].get("offensive_weight"),
+              "signal": vr[-1].get("signal"),
+          }
+
+    return {
+        "date": latest["date"],
+        "nav_w_cash_pct": latest.get("nav_w_cash_pct"),
+        "eq_avg_cash_pct": latest.get("eq_avg_cash_pct"),
+        "eq_avg_offensive_pct": latest.get("eq_avg_offensive_pct"),
+        "composite_zscore_60d": latest.get("composite_zscore_60d"),
+        "cash_chg_1d": cash_chg_1d,
+        "market_signal": latest.get("market_signal"),
+        "etf_count": latest.get("etf_count"),
+        "per_etf_latest": per_etf,
+    }
+  except Exception:
+    return None
+
+
 # ==========================================
 # 程式框 5 / 8：盤後完整性閘門與四維度快照匯出 (market_raw.json)
 # ==========================================
@@ -736,19 +932,16 @@ def check_postmarket_ready(target_date, merged_all, benchmarks_out, chips_daily)
   missing = []
   c = (chips_daily or {}).get(target_date, {})
 
-  # 1. 大盤與核心 ETF 收盤價
   for bk in ("加權指數", "00935", "00865B"):
     if target_date not in benchmarks_out.get(bk, {}):
       missing.append(f"{bk}收盤價")
 
-  # 2. 四檔主動式基金淨值（SITCA）
   missing_funds = [
       fn for fn in FUNDS if target_date not in merged_all.get(fn, {})
   ]
   if missing_funds:
     missing.append(f"基金淨值({len(missing_funds)}檔未出)")
 
-  # 3. 上市三大法人現貨（外資與投信不可同時為 0）
   has_spot = (
       abs(float(c.get("上市_外資買賣超_億", 0.0))) > 0
       or abs(float(c.get("上市_投信買賣超_億", 0.0))) > 0
@@ -756,14 +949,14 @@ def check_postmarket_ready(target_date, merged_all, benchmarks_out, chips_daily)
   if not has_spot:
     missing.append("上市三大法人現貨")
 
-  # 4. 台指期外資淨未平倉
   if int(c.get("台指期_外資淨未平倉_口", 0)) == 0:
     missing.append("台指期外資未平倉")
 
-  # 5. 大盤融資餘額與維持率（杜絕 0.0 億與假 160.0%）
   has_margin = (
       float(c.get("上市融資餘額_億", 0.0)) > 100
       and "大盤融資維持率_%" in c
+      and c.get("大盤融資維持率_%") is not None
+      and float(c.get("大盤融資維持率_%", 0.0)) > 50
   )
   if not has_margin:
     missing.append("上市融資餘額/維持率")
@@ -804,7 +997,6 @@ def export_market_raw_json(
   if not dates:
     return
 
-  # ★ 盤後防呆：只匯出到「資料已全數齊全的最新交易日」，絕不寫入未齊全日的假 0 / 假 160%
   ready_date = find_latest_complete_date(
       merged_all, benchmarks_out, chips_daily
   )
@@ -816,7 +1008,7 @@ def export_market_raw_json(
     return
   dates = [d for d in dates if d <= ready_date]
 
-  # 1. 計算大盤每日 120 日宏觀位階百分位
+  # 1. 大盤每日 120 日宏觀位階百分位
   rank_120d_map = {}
   for i, d in enumerate(dates):
     win = [twii[x] for x in dates[max(0, i - 119) : i + 1]]
@@ -826,7 +1018,7 @@ def export_market_raw_json(
         else 50.0
     )
 
-  # 2. 先計算每日【台積電趨勢狀態】（供 code = 2 濾網與 macro_4d 共用）
+  # 2. 台積電趨勢狀態（供 code = 2 濾網與 macro_4d 共用）
   tsmc_dates = sorted(d for d in p_2330.keys() if d <= ready_date)
   tsmc_state_map = {}
   for i, d in enumerate(tsmc_dates):
@@ -840,7 +1032,7 @@ def export_market_raw_json(
           else (-1 if (cur < ma20 and ma20 < prev_ma20) else 0)
       )
 
-  # 3. 計算 00935 與 00981A 五階段轉折（傳入 tsmc_state_map 啟用 code=2 三重濾網）
+  # 3. 00935 與 00981A 五階段轉折（啟用 code = 2 三重濾網）
   sig_935 = compute_swing_signals(
       p_935, rank_120d_map, "00935", tsmc_state_map=tsmc_state_map
   )
@@ -848,49 +1040,23 @@ def export_market_raw_json(
       p_981a, rank_120d_map, "00981A", tsmc_state_map=tsmc_state_map
   )
 
-  # 4. 計算比率序列的 15日 Z-Score（3日EMA平滑 + 60日均線防塌陷錨定）
-  def get_daily_z15_map(series_a, series_b, ema_span=3):
-    cd = sorted(
-        d for d in (set(series_a.keys()) & set(series_b.keys())) if d <= ready_date
-    )
-    rats = [
-        series_a[d] / series_b[d] if series_b.get(d, 0) > 0 else 0 for d in cd
-    ]
-    if not rats:
-      return {}
-    alpha = 2.0 / (ema_span + 1.0)
-    smooth_rats = []
-    ema_v = rats[0]
-    for r in rats:
-      ema_v = alpha * r + (1.0 - alpha) * ema_v
-      smooth_rats.append(ema_v)
-
-    z_map = {}
-    for i in range(14, len(cd)):
-      sl = smooth_rats[i - 14 : i + 1]
-      m_short = sum(sl) / 15.0
-      std = math.sqrt(sum((x - m_short) ** 2 for x in sl) / 15.0)
-      if i >= 59:
-        m_60 = sum(smooth_rats[i - 59 : i + 1]) / 60.0
-        m = 0.8 * m_short + 0.2 * m_60
-      else:
-        m = m_short
-      z_map[cd[i]] = (
-          round((smooth_rats[i] - m) / std, 2) if std > 1e-12 else 0.0
-      )
-    return z_map
-
-  bond_z15_map = get_daily_z15_map(p_935, p_865b)
-  fund_z15_maps = [
-      get_daily_z15_map(merged_all.get(fn, {}), p_935) for fn in FUNDS
-  ]
+  # 4. 統一使用 calc_unified_zscore_map 計算 15日 Z（EMA3 + 60日防塌陷錨定）
+  bond_z15_map = calc_unified_zscore_map(
+      p_935, p_865b, window=15, ema_span=3, cutoff_date=ready_date
+  )
+  comp_fund_map = calc_composite_fund_nav_series(
+      merged_all, cutoff_date=ready_date
+  )
+  comp_alpha_z15_map = calc_unified_zscore_map(
+      comp_fund_map, p_935, window=15, ema_span=3, cutoff_date=ready_date
+  )
 
   # 5. 彙整每日籌碼、技術與四維度指標寫入 market_raw.json
   otc_dates = sorted(d for d in otc.keys() if d <= ready_date)
   otc_idx_map = {od: idx for idx, od in enumerate(otc_dates)}
 
   f_streak, t_streak = 0, 0
-  last_valid_maint = 160.0
+  last_valid_maint = None
   raw_out = {}
   start_idx = max(0, len(dates) - keep_days)
 
@@ -926,16 +1092,12 @@ def export_market_raw_json(
         round(m_bal - m_20_bal, 1) if (m_bal > 0 and m_20_bal > 0) else 0.0
     )
 
-    # 歷史偶發缺漏時沿用前一日有效維持率，不再硬塞 160.0%
     raw_maint = c.get("大盤融資維持率_%")
     if isinstance(raw_maint, (int, float)) and raw_maint > 50:
       maint_val = round(float(raw_maint), 1)
       last_valid_maint = maint_val
     else:
-      maint_val = last_valid_maint
-
-    f_z_vals = [zm[d] for zm in fund_z15_maps if d in zm]
-    avg_fund_z15 = round(sum(f_z_vals) / len(f_z_vals), 2) if f_z_vals else 0.0
+      maint_val = last_valid_maint if last_valid_maint is not None else 160.0
 
     if i >= start_idx:
       raw_out[d] = {
@@ -975,8 +1137,9 @@ def export_market_raw_json(
           ],
           "etf_935": sig_935.get(d, []),
           "etf_981a": sig_981a.get(d, []),
+          # macro_4d: [四檔合成主動÷00935 15日Z, 00935÷00865B 15日Z, 台積電趨勢狀態]
           "macro_4d": [
-              avg_fund_z15,
+              comp_alpha_z15_map.get(d, 0.0),
               bond_z15_map.get(d, 0.0),
               tsmc_state_map.get(d, 0),
           ],
@@ -988,7 +1151,7 @@ def export_market_raw_json(
       f"✅ 已產出四維度升級版 {output_path}（共 {len(raw_out)} 交易日，最新完整日：{ready_date}）",
       flush=True,
   )
-
+    
 # ==========================================
 # 程式框 6 / 8：近 20/60 日籌碼統計快照與多尺度 Z-Score 計算
 # ==========================================
@@ -1147,18 +1310,23 @@ def calc_pair_zscores(
   return res
 
 # ==========================================
-# 程式框 7 / 8：硬數據文字錨點與 AI 結構化策略生成初始化
+# 程式框 7 / 8：硬數據文字錨點（含方案 A 雙軸 + 上櫃法人 + active_etf.json 掛勾）
 # ==========================================
 def format_raw_anchor_text(
-    target_date, raw_file=RAW_FILE, merged_all=None, benchmarks_out=None
+    target_date,
+    raw_file=RAW_FILE,
+    merged_all=None,
+    benchmarks_out=None,
+    real_z_avgs=None,
+    active_etf_snap=None,
 ):
-  """從 market_raw.json、淨值與跨資產基準提取指定日期的硬數據文字錨點，強制注入 Prompt 杜絕無數字空話"""
+  """從 market_raw.json、淨值、跨資產基準與 active_etf.json 提取硬數據文字錨點，強制注入 Prompt"""
   if not os.path.exists(raw_file):
     return ""
   code_labels = {
       0: "趨勢行進中",
       1: "🟢 多頭技術性回測買點（守季線）",
-      2: "🟢 底部完成測試（不再破底＋站回月線翻揚）",
+      2: "🟢 底部完成測試（不再破底＋連兩日站穩翻揚月線＋收紅＋台積電非空頭）",
       -1: "🔴 波段漲幅滿足／過熱警戒",
       -3: "⚠️ 早期動能轉弱預警（跌破月線且月線下彎）",
       -2: "🛑 系統性大回檔主跌段（仍在破底且壓在月線下）",
@@ -1170,7 +1338,6 @@ def format_raw_anchor_text(
     if not r:
       return ""
 
-    # 讀取備援 data.json（若未直接傳入字典）
     disk_data = None
     if merged_all is None or benchmarks_out is None:
       if os.path.exists(DATA_FILE):
@@ -1187,7 +1354,6 @@ def format_raw_anchor_text(
         else (disk_data.get("benchmarks", {}) if disk_data else {})
     )
 
-    # 輔助函式：計算指定序列在 target_date（或最近一個美股交易日）的數值與單日變動
     def get_series_change(s_map, ref_date, is_bps=False, unit=""):
       if not isinstance(s_map, dict) or not s_map:
         return "無資料"
@@ -1206,9 +1372,10 @@ def format_raw_anchor_text(
       pct = (diff / prev_v) * 100 if prev_v != 0 else 0.0
       return f"{cur_v:,.2f}{unit} ({diff:+.2f} / {pct:+.2f}%)"
 
-    # 1. 加權指數單日漲跌點數與 %
+    # 1. 加權指數單日漲跌
     sorted_raw_dates = sorted(raw_all.keys())
     twii_chg_str = "無前日資料"
+    twii_day_pct = 0.0
     if target_date in sorted_raw_dates:
       t_idx = sorted_raw_dates.index(target_date)
       if t_idx > 0:
@@ -1216,10 +1383,10 @@ def format_raw_anchor_text(
         cur_c = r.get("c")
         if prev_c and cur_c and prev_c > 0:
           diff_pts = cur_c - prev_c
-          diff_pct = (diff_pts / prev_c) * 100
-          twii_chg_str = f"{diff_pts:+.2f} 點 ({diff_pct:+.2f}%)"
+          twii_day_pct = (diff_pts / prev_c) * 100
+          twii_chg_str = f"{diff_pts:+.2f} 點 ({twii_day_pct:+.2f}%)"
 
-    # 2. 四檔主動基金平均單日漲跌幅 %
+    # 2. 四檔主動基金單日漲跌幅平均
     fund_rets = []
     if isinstance(funds_source, dict):
       for fn in FUNDS:
@@ -1232,13 +1399,15 @@ def format_raw_anchor_text(
             cur_nav = nav_map[target_date]
             fund_rets.append(((cur_nav - prev_nav) / prev_nav) * 100)
 
+    avg_fund_pct = (sum(fund_rets) / len(fund_rets)) if fund_rets else 0.0
     avg_fund_chg_str = (
-        f"{sum(fund_rets) / len(fund_rets):+.2f}%（{len(fund_rets)} 檔平均）"
+        f"{avg_fund_pct:+.2f}%（{len(fund_rets)} 檔平均）"
         if fund_rets
         else "當日淨值尚未全數更新"
     )
+    crash_freeze = (avg_fund_pct <= -2.5) or (twii_day_pct <= -2.0)
 
-    # 3. 跨資產投信風控指標
+    # 3. 跨資產指標
     otc_str = get_series_change(bench_source.get("櫃買指數", {}), target_date)
     fx_str = get_series_change(
         bench_source.get("美元兌台幣", {}), target_date, unit=" 元"
@@ -1257,29 +1426,75 @@ def format_raw_anchor_text(
     lbl_935 = code_labels.get(e935[3], "趨勢行進中") if len(e935) >= 4 else "無"
     lbl_981a = code_labels.get(e981a[3], "趨勢行進中") if len(e981a) >= 4 else "無"
 
+    # 4. 方案 A 雙軸 Z-Score 硬錨點
+    dual_z_block = ""
+    if isinstance(real_z_avgs, dict):
+      dual_z_block = (
+          f"- 股債攻守主軸(00935 ÷ 00865B，控總持股)："
+          f"15日Z(EMA3+60錨)={real_z_avgs.get('z15_avg', 0):+.2f} ｜ "
+          f"40日Z(原始)={real_z_avgs.get('z40_avg', 0):+.2f} ｜ "
+          f"60日Z(原始)={real_z_avgs.get('z60_avg', 0):+.2f}\n"
+          f"- 股內輪動副軸(四檔合成主動 ÷ 00935，權值vs成長)："
+          f"15日Z(EMA3+60錨)={real_z_avgs.get('alpha_z15_avg', 0):+.2f} ｜ "
+          f"40日Z(原始)={real_z_avgs.get('alpha_z40_avg', 0):+.2f} ｜ "
+          f"60日Z(原始)={real_z_avgs.get('alpha_z60_avg', 0):+.2f}\n"
+      )
+
+    # 5. 預留：主動式 ETF 法人防禦溫度計（active_etf.json，有資料才注入）
+    active_etf_block = ""
+    if isinstance(active_etf_snap, dict) and active_etf_snap.get(
+        "nav_w_cash_pct"
+    ) is not None:
+      sig_lbl = active_etf_snap.get("market_signal") or "無特殊轉折訊號"
+      chg_txt = (
+          f"（單日 {active_etf_snap['cash_chg_1d']:+.2f}%）"
+          if active_etf_snap.get("cash_chg_1d") is not None
+          else ""
+      )
+      off_txt = (
+          f"{active_etf_snap['eq_avg_offensive_pct']:.1f}%"
+          if active_etf_snap.get("eq_avg_offensive_pct") is not None
+          else "無資料"
+      )
+      z60_txt = (
+          f"{active_etf_snap['composite_zscore_60d']:+.2f}"
+          if active_etf_snap.get("composite_zscore_60d") is not None
+          else "無資料"
+      )
+      active_etf_block = (
+          f"\n【主動式 ETF 法人防禦溫度計（資料日：{active_etf_snap.get('date')}，第二線同步確認指標）】\n"
+          f"- {active_etf_snap.get('etf_count', 6)} 檔規模加權真實防禦現金比(已扣期貨名目價值)："
+          f"{active_etf_snap['nav_w_cash_pct']:.2f}%{chg_txt} ｜ 60日Z-Score：{z60_txt}\n"
+          f"- 等權平均高 Beta 攻擊股權重：{off_txt} ｜ 當前偵測訊號：{sig_lbl}\n"
+      )
+
     return f"""
 【強制引用硬數據基準（{target_date}，嚴禁省略數字或改用模糊形容詞）】
-- 加權指數表現：收盤 {r.get('c')} 點 ｜ 單日漲跌 {twii_chg_str} ｜ 120日宏觀位階百分位：{r.get('r')}%
+- 加權指數表現：收盤 {r.get('c')} 點 ｜ 單日漲跌 {twii_chg_str} ｜ 120日宏觀位階百分位：{r.get('r')}% ｜ crash_freeze={str(crash_freeze).lower()}
 - 櫃買指數(中小型風向)：{otc_str}（單日漲跌幅 {fs[1]:+.2f}%）
 - 四檔主動基金單日表現：平均漲跌幅 {avg_fund_chg_str}
-- 跨資產宏觀與匯率：美元兌台幣 {fx_str} ｜ 費城半導體 {sox_str} ｜ 美債10Y殖利率 {tnx_str}
+{dual_z_block}- 跨資產宏觀與匯率：美元兌台幣 {fx_str} ｜ 費城半導體 {sox_str} ｜ 美債10Y殖利率 {tnx_str}
 - 外資動向：上市現貨 {fs[0]:+.1f}億（連買賣 {fs[2]} 日）；台指期淨未平倉 {fo[0]:+,d}口（單日增減 {fo[1]:+,d}口）
-- 投信動向：上市現貨 {ts[0]:+.1f}億（連買賣 {ts[2]} 日）；台指期淨未平倉 {to[0]:+,d}口（單日增減 {to[1]:+,d}口）
-- 自營商動向(短線避險溫度計)：上市現貨 {ds[0]:+.1f}億；台指期淨未平倉 {do_[0]:+,d}口（單日增減 {do_[1]:+,d}口）
+- 投信動向：上市現貨 {ts[0]:+.1f}億 / 上櫃現貨 {ts[1]:+.1f}億（連買賣 {ts[2]} 日）；台指期淨未平倉 {to[0]:+,d}口（單日增減 {to[1]:+,d}口）
+- 自營商動向(短線避險溫度計)：上市現貨 {ds[0]:+.1f}億 / 上櫃現貨 {ds[1]:+.1f}億；台指期淨未平倉 {do_[0]:+,d}口（單日增減 {do_[1]:+,d}口）
 - 大盤融資：餘額 {m[0]:,.1f}億 / 單日 {m[1]:+.1f}億 / 近20日波段 {m[2]:+.1f}億 / 融資維持率 {m[3]:.1f}%
 - 00935 波段偵測：{lbl_935}（波段漲幅 {e935[1] if len(e935)>=2 else 0}% / 高點回撤 {e935[2] if len(e935)>=3 else 0}%）
-- 00981A 波段偵測：{lbl_981a}（波段漲幅 {e981a[1] if len(e981a)>=2 else 0}% / 高點回撤 {e981a[2] if len(e981a)>=3 else 0}%）
+- 00981A 波段偵測：{lbl_981a}（波段漲幅 {e981a[1] if len(e981a)>=2 else 0}% / 高點回撤 {e981a[2] if len(e981a)>=3 else 0}%）{active_etf_block}
 """
   except Exception:
     return ""
 
+
+# ==========================================
+# 程式框 7 & 8 / 8：方案 A 雙軸快照與 Gemini 結構化策略生成
+# ==========================================
 def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None):
-  """整合多尺度 Z-Score + 上市櫃現貨/期貨增減/融資籌碼 + 波段轉折燈號，盤後資料全齊後才產出 AI 策略"""
+  """整合方案 A 雙軸統一 Z-Score + 籌碼/融資 + active_etf.json（若有），盤後齊全後才產出 AI 策略"""
   tw_now = (
       datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
   ).strftime("%Y-%m-%d %H:%M:%S CST")
 
-  # ★ 盤後防呆：鎖定最新完整交易日，若今日尚缺淨值/籌碼/融資則自動停在前一完整日
+  # ★ 盤後防呆：鎖定最新完整交易日
   ready_date = find_latest_complete_date(
       merged_all, benchmarks_out, chips_daily or {}
   )
@@ -1290,7 +1505,6 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     )
     return
 
-  # 依 ready_date 截斷所有資料，避免今日已收盤的 ETF 與昨日淨值混在一起計算
   def _slice_upto(d_map, cutoff):
     return {k: v for k, v in (d_map or {}).items() if k <= cutoff}
 
@@ -1303,41 +1517,60 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
   }
   chips_clean = _slice_upto(chips_daily or {}, ready_date)
 
+  # 計算方案 A 統一 Z-Score 序列（短週期 EMA3 + 60日防塌陷錨定；長週期原始值）
   pairs_to_track = {}
   for f_name in FUNDS:
     for b_name in ("00935", "00865B", "台積電(2330)"):
-      pairs_to_track[f"{f_name} ÷ {b_name}"] = calc_pair_zscores(
-          funds_clean.get(f_name, {}), bench_clean.get(b_name, {}), last_n=30
+      pairs_to_track[f"{f_name} ÷ {b_name}"] = calc_pair_zscores_plan_a(
+          funds_clean.get(f_name, {}),
+          bench_clean.get(b_name, {}),
+          last_n=30,
+          cutoff_date=ready_date,
       )
-  pairs_to_track["00935 ÷ 00865B"] = calc_pair_zscores(
+
+  # 主軸：股債攻守 (00935 ÷ 00865B)
+  bond_pair = calc_pair_zscores_plan_a(
       bench_clean.get("00935", {}),
       bench_clean.get("00865B", {}),
       last_n=30,
+      cutoff_date=ready_date,
   )
+  pairs_to_track["00935 ÷ 00865B"] = bond_pair
+
+  # 副軸：股內輪動 (四檔合成主動基金等權指數 ÷ 00935)
+  comp_fund_map = calc_composite_fund_nav_series(
+      funds_clean, cutoff_date=ready_date
+  )
+  alpha_pair = calc_pair_zscores_plan_a(
+      comp_fund_map,
+      bench_clean.get("00935", {}),
+      last_n=30,
+      cutoff_date=ready_date,
+  )
+  pairs_to_track["四檔合成主動 ÷ 00935"] = alpha_pair
+
+  real_z_avgs = {
+      "axis_mode": "plan_a_dual_axis",
+      "primary_pair": "00935 ÷ 00865B",
+      "z15_avg": bond_pair.get("z15_now") if bond_pair.get("z15_now") is not None else 0.0,
+      "z40_avg": bond_pair.get("z40_now") if bond_pair.get("z40_now") is not None else 0.0,
+      "z60_avg": bond_pair.get("z60_now") if bond_pair.get("z60_now") is not None else 0.0,
+      "alpha_pair": "四檔主動基金平均 ÷ 00935",
+      "alpha_z15_avg": alpha_pair.get("z15_now") if alpha_pair.get("z15_now") is not None else 0.0,
+      "alpha_z40_avg": alpha_pair.get("z40_now") if alpha_pair.get("z40_now") is not None else 0.0,
+      "alpha_z60_avg": alpha_pair.get("z60_now") if alpha_pair.get("z60_now") is not None else 0.0,
+  }
 
   chips_data = build_chips_snapshot_from_daily(chips_clean, days=20)
   latest_date = ready_date
 
-  # 計算四檔主動基金對 00935 的精確平均 Z-Score（杜絕 LLM 抄寫範例數字）
-  fund_pairs = [
-      pairs_to_track[f"{fn} ÷ 00935"]
-      for fn in FUNDS
-      if f"{fn} ÷ 00935" in pairs_to_track
-  ]
-
-  def _avg_z(key):
-    vals = [p[key] for p in fund_pairs if p.get(key) is not None]
-    return round(sum(vals) / len(vals), 2) if vals else 0.0
-
-  real_z_avgs = {
-      "z15_avg": _avg_z("z15_now"),
-      "z40_avg": _avg_z("z40_now"),
-      "z60_avg": _avg_z("z60_now"),
-  }
+  # 預留掛勾：若專案內存在 active_etf.json，一併載入供 latest.json 與 AI 判讀
+  active_etf_snap = load_active_etf_snapshot(latest_date, path=ACTIVE_ETF_FILE)
 
   full_snapshot = {
       "updated_at": tw_now,
       "latest_market_date": latest_date,
+      "axis_mode": "plan_a_dual_axis",
       "baseline_allocation": {
           "主動式基金": 25,
           "00935": 25,
@@ -1347,12 +1580,14 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
       "real_zscore_averages": real_z_avgs,
       "z_scores_multi_horizon": pairs_to_track,
       "chips_and_macro": chips_data,
+      "active_etf_defense": active_etf_snap,
   }
 
   with open("latest.json", "w", encoding="utf-8") as f:
     json.dump(full_snapshot, f, ensure_ascii=False, indent=2)
   print(
-      f"✅ 已產出 latest.json（基準完整日：{latest_date}）",
+      f"✅ 已產出 latest.json（方案 A 雙軸｜基準完整日：{latest_date}"
+      f"{'｜已掛載 active_etf.json' if active_etf_snap else ''}）",
       flush=True,
   )
 
@@ -1365,7 +1600,9 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     try:
       with open("commentary.json", "r", encoding="utf-8") as f:
         old_c = json.load(f)
-      old_chips = old_c.get("structured", {}).get("1_chips", {})
+      old_struct = old_c.get("structured", {})
+      old_chips = old_struct.get("1_chips", {})
+      old_z2 = old_struct.get("2_zscore", {})
       old_margin_str = str(old_chips.get("margin", ""))
       old_foreign_str = str(old_chips.get("foreign_oi", ""))
       is_valid_margin = (
@@ -1379,26 +1616,30 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
           ("淨未平倉 0口" not in old_foreign_str)
           and ("淨未平倉 +0口" not in old_foreign_str)
       )
+      is_plan_a = old_z2.get("axis_mode") == "plan_a_dual_axis"
       if (
           old_c.get("market_date") == latest_date
-          and isinstance(old_c.get("structured"), dict)
+          and isinstance(old_struct, dict)
           and is_valid_margin
           and is_valid_futures
+          and is_plan_a
       ):
         append_daily_ai_history(
-            latest_date, old_c["structured"], history_path=HISTORY_FILE
+            latest_date, old_struct, history_path=HISTORY_FILE
         )
         print(
-            f"ℹ️ {latest_date} 的結構化 AI 策略已存在並同步至 {HISTORY_FILE}，略過重複生成",
+            f"ℹ️ {latest_date} 的方案 A 雙軸 AI 策略已存在並同步至 {HISTORY_FILE}，略過重複生成",
             flush=True,
         )
         return
+      elif old_c.get("market_date") == latest_date and not is_plan_a:
+        print(
+            f"🔄 偵測到 {latest_date} 為舊版口徑，將自動升級重算為方案 A 雙軸格式...",
+            flush=True,
+        )
     except Exception:
       pass
 
-# ==========================================
-# 程式框 8 / 8：Gemini 結構化策略生成與 main() 主程式流程
-# ==========================================
   past_3_days_context = []
   if os.path.exists(HISTORY_FILE) and latest_date:
     try:
@@ -1406,15 +1647,15 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         hist_all = json.load(f)
       prev_dates = sorted(d for d in hist_all.keys() if d < latest_date)[-3:]
       for pd_str in prev_dates:
+        z_prev = hist_all[pd_str].get("2_zscore", {})
         past_3_days_context.append({
             "date": pd_str,
+            "axis_mode": z_prev.get("axis_mode", "legacy_fund_vs_00935"),
             "allocation": hist_all[pd_str].get("4_allocation", {}),
             "action": hist_all[pd_str]
             .get("5_execution", {})
             .get("action_type", ""),
-            "zscore_summary": hist_all[pd_str]
-            .get("2_zscore", {})
-            .get("summary", ""),
+            "zscore_summary": z_prev.get("summary", ""),
         })
     except Exception:
       pass
@@ -1424,6 +1665,14 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
       raw_file=RAW_FILE,
       merged_all=funds_clean,
       benchmarks_out=bench_clean,
+      real_z_avgs=real_z_avgs,
+      active_etf_snap=active_etf_snap,
+  )
+
+  active_etf_rule_txt = (
+      "\n4. 【主動式 ETF 法人防禦溫度計判讀準則】：若上述基準包含 active_etf.json 數據，請將其定位為「第二線同步確認指標」（高點背離減碼、恐慌極值忌殺低、現金高檔驟降 ≥3% 為右側回補確認、反彈虛胖忌追高）。"
+      if active_etf_snap
+      else ""
   )
 
   try:
@@ -1435,27 +1684,33 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 你是一位機構法人投資委員會的量化策略專員。
 投資人的中性預設配置為：【主動式台股基金 25% / 00935 25% / 00865B 25% / 台幣定存 25%】（總和 100%）。
 {raw_anchor_text}
-請綜合上述【強制引用硬數據基準】、【近 30 日 Z-Score 序列】、【60日/120日宏觀位階百分位】以及【前 3 個交易日歷史配置紀錄】，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown 標記或額外文字），包含以下 6 個鍵值，且 1_chips 的四個數值欄位必須完整帶出上述具體數字與增減口數：
+請採用【方案 A 雙軸決策架構】綜合上述數據，嚴格只輸出一個合法的 JSON 物件（不要有任何 Markdown 標記或額外文字），包含以下 6 個鍵值，且 1_chips 的四個數值欄位必須完整帶出上述具體數字與增減口數：
 
 {{
   "1_chips": {{
     "summary": "請根據今日數據撰寫約50字實質籌碼與波段結論，嚴禁照抄此說明",
     "foreign_oi": "外資上市 ±XX.X億（連買賣X日），櫃買指數 ±X.XX%；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
-    "trust_oi": "投信上市 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
+    "trust_oi": "投信上市 ±XX.X億/上櫃 ±XX.X億（連買賣X日）；台指期淨未平倉 ±XX,XXX口（單日 ±X,XXX口）",
     "margin": "大盤融資餘額X,XXX.X億 / 單日±XX.X億 / 波段±XXX.X億 / 融資維持率 XXX.X%",
     "rank_120d": "XX.X% ｜ 位階區間與波段狀態描述"
   }},
   "2_zscore": {{
-    "summary": "請根據今日z15/z40/z60數值撰寫約35字多尺度轉折結論，嚴禁照抄此說明",
-    "z15_avg": 0.0,
-    "z40_avg": 0.0,
-    "z60_avg": 0.0,
-    "status": "目前多空狀態標籤"
+    "summary": "請同時解讀【股債攻守主軸 00935÷00865B】與【股內輪動副軸 主動÷00935】約45字結論，嚴禁照抄此說明",
+    "axis_mode": "plan_a_dual_axis",
+    "primary_pair": "00935 ÷ 00865B",
+    "z15_avg": {real_z_avgs["z15_avg"]},
+    "z40_avg": {real_z_avgs["z40_avg"]},
+    "z60_avg": {real_z_avgs["z60_avg"]},
+    "alpha_pair": "四檔主動基金平均 ÷ 00935",
+    "alpha_z15_avg": {real_z_avgs["alpha_z15_avg"]},
+    "alpha_z40_avg": {real_z_avgs["alpha_z40_avg"]},
+    "alpha_z60_avg": {real_z_avgs["alpha_z60_avg"]},
+    "status": "股債與風格輪動狀態標籤"
   }},
   "3_scenarios": [
-    {{"name": "低檔震盪築底", "prob": 50, "desc": "15日站穩0軸但40日仍受壓，區間反覆打底"}},
-    {{"name": "強勢反轉向上", "prob": 35, "desc": "外資續補空單且40日Z-Score突破0軸"}},
-    {{"name": "輪動補跌破底", "prob": 15, "desc": "權值股止穩後賣壓轉向中小型基金持股"}}
+    {{"name": "低檔震盪築底", "prob": 50, "desc": "股債15日Z回測止穩但40日Z仍受壓，區間打底"}},
+    {{"name": "強勢反轉向上", "prob": 35, "desc": "外資回補空單且股債40日Z突破0軸"}},
+    {{"name": "輪動補跌破底", "prob": 15, "desc": "權值股轉弱且櫃買中小型同步承壓"}}
   ],
   "4_allocation": {{
     "fund": 25,
@@ -1463,28 +1718,29 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
     "bond_00865B": 25,
     "cash": 25,
     "top_fund": "野村台灣運籌",
-    "reason": "請根據今日數據與風控規則說明配置理由，嚴禁照抄範例"
+    "reason": "第一層說明總持股比例(主動+00935 vs 債+現金)依據，第二層說明股內偏主動或00935依據，嚴禁照抄範例"
   }},
   "5_execution": {{
     "action_type": "觀望防守",
     "current_stage": 0,
     "stages": [
-      {{"step": "第1批 (3%)", "trigger": "15日Z-Score站上+0.25且單日止跌回穩", "est_level": "大盤止跌回穩 / 15日Z > +0.25"}},
-      {{"step": "第2批 (3%)", "trigger": "15日Z-Score回測0~+0.3不破確認走穩", "est_level": "回測15MA有守 / 40日Z > -0.5"}},
-      {{"step": "第3批 (4%)", "trigger": "40日Z-Score正式突破0軸確認趨勢翻多", "est_level": "站穩40MA / 40日Z > +0.1"}}
+      {{"step": "第1批 (3%)", "trigger": "股債15日Z(00935÷00865B)站上+0.25且單日止跌回穩", "est_level": "大盤止跌回穩 / 股債15日Z > +0.25"}},
+      {{"step": "第2批 (3%)", "trigger": "股債15日Z回測0~+0.3不破確認走穩", "est_level": "回測15MA有守 / 股債40日Z > -0.5"}},
+      {{"step": "第3批 (4%)", "trigger": "股債40日Z正式突破0軸確認趨勢翻多", "est_level": "站穩40MA / 股債40日Z > +0.1"}}
     ],
-    "stop_loss": "15日Z-Score跌破 -1.5 且 40日Z-Score跌破 -2.0 時退回防禦配置"
+    "stop_loss": "股債15日Z跌破 -1.5 且 股債40日Z跌破 -2.0 時退回防禦配置"
   }},
   "6_advice": [
-    "觀察指標1：請填入具體量化觀察指標",
-    "觀察指標2：請填入具體籌碼或維持率觀察指標",
+    "觀察指標1：請填入具體股債與股內輪動量化指標",
+    "觀察指標2：請填入具體法人未平倉、融資維持率或主動ETF防禦水位指標",
     "其他建言：請填入具體風控或資金停泊建議"
   ]
 }}
 
-【注意】
-1. 3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項數字總和必須為 100。
-2. 【暴跌煞車與防假突破鐵律】：若當日任一數據顯示 crash_freeze 為 true（基金單日跌幅逾 -2.5%）、大盤單日重挫逾 -2%、或 00935/00981A 處於「-2 系統性大回檔主跌段」或「-3 早期動能轉弱預警」，即使 15日 Z-Score 因分母跌更深而翻正，也【嚴禁】觸發「分批試單建倉」或上調股票權重，必須維持「觀望防守」（股票總配置不得超過 50%），直到單日止跌回穩且 15日 Z-Score 站穩 +0.25 以上才可啟動第 1 批試單！
+【方案 A 雙軸決策鐵律】
+1. 3_scenarios 必須依照 prob 機率「由高到低」排序且總和為 100；4_allocation 四項總和必須為 100。
+2. 第一層（控總持股：主動+00935 vs 00865B+定存）一律以【股債攻守主軸 00935 ÷ 00865B】判斷；第二層（股內權值 vs 中小型成長選邊）一律以【股內輪動副軸 四檔平均 ÷ 00935】判斷（正值＝成長擴散偏主動基金，負值＝台積電/權值集中偏 00935）。注意：前 3 日歷史紀錄若標記 legacy_fund_vs_00935，切勿與今日股債主軸數值混淆。
+3. 【暴跌煞車與防假突破鐵律】：若 crash_freeze 為 true（基金單日跌逾 -2.5% 或大盤單日跌逾 -2%），或 00935/00981A 處於「-2 系統性大回檔主跌段」或「-3 早期動能轉弱預警」，即使任一短週期 Z-Score 翻正，也【嚴禁】觸發分批建倉或將股票總配置（fund + etf_00935）上調超過 50%，必須維持「觀望防守」直到單日止跌回穩且股債 15日Z 站穩 +0.25 以上！{active_etf_rule_txt}
 
 【前 3 個交易日歷史 AI 策略參考】
 {json.dumps(past_3_days_context, ensure_ascii=False)}
@@ -1494,37 +1750,64 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
 """
 
     resp = None
-    for model_name in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"):
+    for model_name in (
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    ):
       try:
         resp = client.models.generate_content(
             model=model_name,
             contents=prompt,
-            config={"temperature": 0.0, "seed": 42},
+            config={
+                "temperature": 0.0,
+                "seed": 42,
+                "max_output_tokens": 4096,
+                "response_mime_type": "application/json",
+            },
         )
         if resp and resp.text:
-          print(f"✅ 成功使用模型 {model_name} 生成結構化策略！", flush=True)
+          print(f"✅ 成功使用模型 {model_name} 生成方案 A 結構化策略！", flush=True)
           break
       except Exception as m_err:
         print(f"⚠️ 嘗試模型 {model_name} 失敗: {m_err}", flush=True)
 
-
     if not resp or not resp.text:
       raise RuntimeError("所有備援模型皆無法取得回應")
-    raw_txt = resp.text.strip()
 
+    raw_txt = resp.text.strip()
     raw_txt = re.sub(r"^```(?:json)?\s*", "", raw_txt)
     raw_txt = re.sub(r"\s*```$", "", raw_txt).strip()
+    first_b, last_b = raw_txt.find("{"), raw_txt.rfind("}")
+    if first_b != -1 and last_b != -1:
+      raw_txt = raw_txt[first_b : last_b + 1]
     structured_obj = json.loads(raw_txt)
 
-    # 強制用 Python 精算結果覆蓋 2_zscore 數值，確保與圖表 100% 一致
-    if isinstance(structured_obj.get("2_zscore"), dict):
-      structured_obj["2_zscore"]["z15_avg"] = real_z_avgs["z15_avg"]
-      structured_obj["2_zscore"]["z40_avg"] = real_z_avgs["z40_avg"]
-      structured_obj["2_zscore"]["z60_avg"] = real_z_avgs["z60_avg"]
+    # 強制用 Python 精算結果覆蓋 2_zscore 雙軸數值，確保與圖表 100% 一致
+    if not isinstance(structured_obj.get("2_zscore"), dict):
+      structured_obj["2_zscore"] = {}
+    structured_obj["2_zscore"].update({
+        "axis_mode": "plan_a_dual_axis",
+        "primary_pair": "00935 ÷ 00865B",
+        "z15_avg": real_z_avgs["z15_avg"],
+        "z40_avg": real_z_avgs["z40_avg"],
+        "z60_avg": real_z_avgs["z60_avg"],
+        "alpha_pair": "四檔主動基金平均 ÷ 00935",
+        "alpha_z15_avg": real_z_avgs["alpha_z15_avg"],
+        "alpha_z40_avg": real_z_avgs["alpha_z40_avg"],
+        "alpha_z60_avg": real_z_avgs["alpha_z60_avg"],
+    })
+
+    if isinstance(structured_obj.get("3_scenarios"), list):
+      structured_obj["3_scenarios"].sort(
+          key=lambda x: x.get("prob", 0) if isinstance(x, dict) else 0,
+          reverse=True,
+      )
 
     commentary_payload = {
         "updated_at": tw_now,
         "market_date": latest_date,
+        "axis_mode": "plan_a_dual_axis",
         "structured": structured_obj,
     }
     with open("commentary.json", "w", encoding="utf-8") as f:
@@ -1535,15 +1818,15 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
           latest_date, structured_obj, history_path=HISTORY_FILE
       )
     print(
-        f"✅ 已成功生成結構化 AI 策略 commentary.json 並寫入 {HISTORY_FILE}！",
+        f"✅ 已成功生成方案 A 雙軸 AI 策略 commentary.json 並寫入 {HISTORY_FILE}！",
         flush=True,
     )
   except Exception as e:
     import traceback
+
     print(f"⚠️ AI 結構化策略生成失敗: {e}", flush=True)
     traceback.print_exc()
 
-    # 雙保險救援：若生成失敗且目前 commentary.json 為空或損毀，自動從 ai_history.json 還原最新有效策略
     need_rescue = (not os.path.exists("commentary.json")) or (
         os.path.getsize("commentary.json") < 50
     )
@@ -1568,7 +1851,9 @@ def generate_zscore_and_ai_summary(merged_all, benchmarks_out, chips_daily=None)
         print(f"⚠️ 救援還原亦失敗: {re_err}", flush=True)
 
 
-
+# ==========================================
+# main() 主程式流程（已修正 .TWO fast_info 補值支援）
+# ==========================================
 def main():
   existing = load_existing_data()
   merged_all = {
@@ -1580,7 +1865,7 @@ def main():
   }
   chips_daily = dict(existing.get("chips_daily", {}))
 
-  # 1. 更新大盤指數與基準 ETF（含 yf.download 延遲時的 fast_info 即時收盤價備援）
+  # 1. 更新大盤指數與基準 ETF（支援 .TW 與 .TWO 的 fast_info 即時收盤價備援）
   latest_twii_date = None
   for b_name, ticker in BENCHMARKS.items():
     print(f"Fetching benchmark: {b_name} ({ticker})...", flush=True)
@@ -1596,14 +1881,13 @@ def main():
           d_str = pd.Timestamp(dt_idx).strftime("%Y-%m-%d")
           benchmarks_out[b_name][d_str] = round(float(val), 4)
 
-      # 若歷史 K 線比加權指數少一天（如 00733.TW 延遲入庫），改從 fast_info 補抓最新收盤價
       if b_name == "加權指數" and benchmarks_out[b_name]:
         latest_twii_date = max(benchmarks_out[b_name].keys())
       elif (
           latest_twii_date
           and benchmarks_out[b_name]
           and max(benchmarks_out[b_name].keys()) < latest_twii_date
-          and ticker.endswith(".TW")
+          and ticker.endswith((".TW", ".TWO"))
       ):
         t_obj = yf.Ticker(ticker)
         last_px = getattr(t_obj.fast_info, "last_price", None)
@@ -1684,7 +1968,7 @@ def main():
   )
   save_progress(merged_all, benchmarks_out, chips_daily)
 
-  # 4. 產出四維度升級版 market_raw.json、latest.json 與 AI 結構化策略
+  # 4. 產出四維度升級版 market_raw.json、方案 A latest.json 與 AI 結構化策略
   export_market_raw_json(
       merged_all, benchmarks_out, chips_daily, output_path=RAW_FILE, keep_days=300
   )
