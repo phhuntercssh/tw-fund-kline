@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-  <link rel="icon" href="data:,">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>主動式台股基金淨值與跨資產量化儀表板</title>
+  <link rel="icon" href="data:,">
   <script src="./lightweight-charts.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/lightweight-charts@4/dist/lightweight-charts.standalone.production.js';"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -126,6 +126,7 @@
           <button class="time-btn active" data-window="120D">120D</button>
           <button class="time-btn" data-window="1Y">1Y</button>
           <button class="time-btn" data-window="2Y">2Y</button>
+          <button id="btn-back-today" class="time-btn" onclick="window.jumpBackToToday()" style="border-color:#00bcd4; color:#80deea;" title="回到最新交易日與預設區間">回今日</button>
         </div>
       </div>
       <div class="legend-group" id="mainLegend">
@@ -684,7 +685,7 @@ window.runHistoricalDayAI = async function(targetDate) {
   "6_advice": ["觀察指標1：...", "觀察指標2：...", "其他建言：..."]
 }`;
 
-  const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"];
+  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   let jsonStr = null, lastErr = '';
   for (const m of models) {
     try {
@@ -906,7 +907,7 @@ window.runIntradaySimulation = async function() {
   "6_advice": ["觀察指標1：...", "觀察指標2：...", "其他建言：..."]
 }`;
 
-  const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"];
+  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   let jsonStr = null, lastErr = '';
   for (const m of models) {
     try {
@@ -1548,7 +1549,7 @@ async function initQuantDataEngine() {
       fetch('./data.json?t=' + ts).then(r => r.ok ? r.json() : null),
       fetch('./market_raw.json?t=' + ts).then(r => r.ok ? r.json() : null),
       fetch('./ai_history.json?t=' + ts).then(r => r.ok ? r.json() : {}),
-      fetch('./active_etf.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null)
+      Promise.resolve(null) // 尚未部署 active_etf.json 前暫停抓取，部署後改回 fetch('./active_etf.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null)
     ]);
     if (!dataRes) throw new Error('無法讀取 data.json');
     rawData = dataRes;
@@ -1557,14 +1558,12 @@ async function initQuantDataEngine() {
     if (rawRes) {
       rawMarketMap = new Map(Object.entries(rawRes));
     }
-    
     let localCache = {};
     try {
       localCache = JSON.parse(localStorage.getItem('user_ai_history_cache') || '{}');
     } catch (err) {
       console.warn('user_ai_history_cache 解析失敗，已略過:', err);
     }
-    
     window.aiHistoryMap = Object.assign({}, histRes || {}, localCache);
 
     // 預留掛勾：若專案已有 active_etf.json，立即點亮頂部切換鈕與提示燈號
@@ -1643,27 +1642,41 @@ function calcRollingZScore(ratioMap, allDates, windowSize) {
   return window.calcUnifiedZScoreMap(ratioMap, allDates, windowSize, 3);
 }
 
+let lastRecalcStartIdx = -1;
+
 function buildCumPctData(valueMap, alignedDates, startIdx = 0) {
-  const out = [];
   let baseVal = null;
-  for (let i = startIdx; i < alignedDates.length; i++) {
-    const d = alignedDates[i];
-    const v = valueMap[d];
+  const safeStart = Math.max(0, Math.min(alignedDates.length - 1, startIdx));
+  for (let i = safeStart; i < alignedDates.length; i++) {
+    const v = valueMap[alignedDates[i]];
     if (v != null && v > 0) {
-      if (baseVal === null) baseVal = v;
-      out.push({ time: d, value: ((v - baseVal) / baseVal) * 100 });
+      baseVal = v;
+      break;
     }
   }
-  return out;
+  if (baseVal === null) {
+    for (let i = 0; i < alignedDates.length; i++) {
+      const v = valueMap[alignedDates[i]];
+      if (v != null && v > 0) {
+        baseVal = v;
+        break;
+      }
+    }
+  }
+  return alignedDates.map(d => {
+    const v = valueMap[d];
+    if (baseVal !== null && v != null && v > 0) {
+      return { time: d, value: ((v - baseVal) / baseVal) * 100 };
+    }
+    return { time: d };
+  });
 }
 
 function buildLineData(valueMap, alignedDates) {
-  const out = [];
-  alignedDates.forEach(d => {
+  return alignedDates.map(d => {
     const v = valueMap[d];
-    if (v != null && Number.isFinite(v)) out.push({ time: d, value: v });
+    return (v != null && Number.isFinite(v)) ? { time: d, value: v } : { time: d };
   });
-  return out;
 }
 
 function initCharts() {
@@ -1792,9 +1805,12 @@ function initCharts() {
 
 function recalculateMainAndRatioForVisibleRange(logicalRange) {
   if (isRecalcRatio || !logicalRange || !currentAlignedDates.length || !rawData) return;
-  const startIdx = Math.max(0, Math.floor(logicalRange.from));
-  if (startIdx >= currentAlignedDates.length) return;
+  const startIdx = Math.max(0, Math.min(currentAlignedDates.length - 1, Math.floor(logicalRange.from)));
+  if (startIdx === lastRecalcStartIdx) return;
+  lastRecalcStartIdx = startIdx;
   isRecalcRatio = true;
+  const prevSync = isSyncing;
+  isSyncing = true;
   try {
     const comp = [
       { key: 'twii', map: getBenchmarkMap('TWII') },
@@ -1812,9 +1828,33 @@ function recalculateMainAndRatioForVisibleRange(logicalRange) {
     if (allHistoricalRatioMaps.fund_00865B) z3Series.r865b.setData(buildCumPctData(allHistoricalRatioMaps.fund_00865B, currentAlignedDates, startIdx));
     if (allHistoricalRatioMaps.fund_2330) z3Series.r2330.setData(buildCumPctData(allHistoricalRatioMaps.fund_2330, currentAlignedDates, startIdx));
   } finally {
+    isSyncing = prevSync;
     isRecalcRatio = false;
   }
 }
+
+window.jumpBackToToday = function() {
+  if (!currentAlignedDates.length || !charts.length) return;
+  const wCfg = WINDOW_CFG[activeWindow] || WINDOW_CFG['120D'];
+  const visCount = Math.min(wCfg.days, currentAlignedDates.length);
+  const startIdx = Math.max(0, currentAlignedDates.length - visCount);
+  const targetRange = { from: startIdx, to: currentAlignedDates.length - 1 };
+
+  lastRecalcStartIdx = -1;
+  recalculateMainAndRatioForVisibleRange(targetRange);
+
+  isSyncing = true;
+  charts.forEach(c => c.timeScale().setVisibleLogicalRange(targetRange));
+  isSyncing = false;
+
+  redrawSignalVLines();
+  if (typeof window.redrawTopHighlightZones === 'function') window.redrawTopHighlightZones();
+
+  const allMarketDates = Array.from(rawMarketMap.keys()).sort();
+  if (allMarketDates.length && typeof window.syncTopAiConsoleByDate === 'function') {
+    window.syncTopAiConsoleByDate(allMarketDates[allMarketDates.length - 1]);
+  }
+};
 
 function showTooltip(dateStr, point) {
   if (!rawData || !currentAlignedDates.length) return;
@@ -1994,45 +2034,49 @@ function renderAll() {
     b935_b865: calcRatioMap(b935, b865, allDates)
   };
 
-  // 主圖累積%
-  mainSeries.twii.setData(buildCumPctData(twiiMap, allDates, startIdx));
-  mainSeries.f1.setData(buildCumPctData(getFundMap('安聯台灣科技'), allDates, startIdx));
-  mainSeries.f2.setData(buildCumPctData(getFundMap('野村優質(累積)'), allDates, startIdx));
-  mainSeries.f3.setData(buildCumPctData(getFundMap('施羅德台灣樂活A'), allDates, startIdx));
-  mainSeries.f4.setData(buildCumPctData(getFundMap('野村台灣運籌'), allDates, startIdx));
-  mainSeries.etf935.setData(buildCumPctData(b935, allDates, startIdx));
-  mainSeries.etf981a.setData(buildCumPctData(getBenchmarkMap('00981A'), allDates, startIdx));
-  mainSeries.tsmc.setData(buildCumPctData(b2330, allDates, startIdx));
-  mainSeries.bond865b.setData(buildCumPctData(b865, allDates, startIdx));
-
-  // 附圖 1（統一 EMA3+60錨 for <=20日）
-  const z1S = calcRollingZScore(allHistoricalRatioMaps.fund_00935, allDates, wCfg.zShort);
-  const z1L = calcRollingZScore(allHistoricalRatioMaps.fund_00935, allDates, wCfg.zLong);
-  const z1T = calcRollingZScore(allHistoricalRatioMaps.fund_2330, allDates, wCfg.zShort);
-  zValMaps.z1S = z1S; zValMaps.z1L = z1L;
-  z1Series.short.setData(buildLineData(z1S, allDates));
-  z1Series.long.setData(buildLineData(z1L, allDates));
-  z1Series.tsmcShort.setData(buildLineData(z1T, allDates));
-
-  // 附圖 2（統一 EMA3+60錨 for <=20日）
-  const z2S = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allDates, wCfg.zShort);
-  const z2L = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allDates, wCfg.zLong);
-  const z2B = calcRollingZScore(allHistoricalRatioMaps.b935_b865, allDates, wCfg.zShort);
-  zValMaps.z2S = z2S; zValMaps.z2L = z2L; zValMaps.z2B = z2B;
-  z2Series.short.setData(buildLineData(z2S, allDates));
-  z2Series.long.setData(buildLineData(z2L, allDates));
-  z2Series.b935.setData(buildLineData(z2B, allDates));
-
-  // 附圖 3
-  z3Series.r935.setData(buildCumPctData(allHistoricalRatioMaps.fund_00935, allDates, startIdx));
-  z3Series.r865b.setData(buildCumPctData(allHistoricalRatioMaps.fund_00865B, allDates, startIdx));
-  z3Series.r2330.setData(buildCumPctData(allHistoricalRatioMaps.fund_2330, allDates, startIdx));
-
-  const visibleDates = allDates.slice(startIdx);
-  const targetRange = { from: startIdx, to: allDates.length - 1 };
   isSyncing = true;
-  charts.forEach(c => c.timeScale().setVisibleLogicalRange(targetRange));
-  isSyncing = false;
+  try {
+    // 主圖累積%
+    mainSeries.twii.setData(buildCumPctData(twiiMap, allDates, startIdx));
+    mainSeries.f1.setData(buildCumPctData(getFundMap('安聯台灣科技'), allDates, startIdx));
+    mainSeries.f2.setData(buildCumPctData(getFundMap('野村優質(累積)'), allDates, startIdx));
+    mainSeries.f3.setData(buildCumPctData(getFundMap('施羅德台灣樂活A'), allDates, startIdx));
+    mainSeries.f4.setData(buildCumPctData(getFundMap('野村台灣運籌'), allDates, startIdx));
+    mainSeries.etf935.setData(buildCumPctData(b935, allDates, startIdx));
+    mainSeries.etf981a.setData(buildCumPctData(getBenchmarkMap('00981A'), allDates, startIdx));
+    mainSeries.tsmc.setData(buildCumPctData(b2330, allDates, startIdx));
+    mainSeries.bond865b.setData(buildCumPctData(b865, allDates, startIdx));
+
+    // 附圖 1（統一 EMA3+60錨 for <=20日）
+    const z1S = calcRollingZScore(allHistoricalRatioMaps.fund_00935, allDates, wCfg.zShort);
+    const z1L = calcRollingZScore(allHistoricalRatioMaps.fund_00935, allDates, wCfg.zLong);
+    const z1T = calcRollingZScore(allHistoricalRatioMaps.fund_2330, allDates, wCfg.zShort);
+    zValMaps.z1S = z1S; zValMaps.z1L = z1L;
+    z1Series.short.setData(buildLineData(z1S, allDates));
+    z1Series.long.setData(buildLineData(z1L, allDates));
+    z1Series.tsmcShort.setData(buildLineData(z1T, allDates));
+
+    // 附圖 2（統一 EMA3+60錨 for <=20日）
+    const z2S = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allDates, wCfg.zShort);
+    const z2L = calcRollingZScore(allHistoricalRatioMaps.fund_00865B, allDates, wCfg.zLong);
+    const z2B = calcRollingZScore(allHistoricalRatioMaps.b935_b865, allDates, wCfg.zShort);
+    zValMaps.z2S = z2S; zValMaps.z2L = z2L; zValMaps.z2B = z2B;
+    z2Series.short.setData(buildLineData(z2S, allDates));
+    z2Series.long.setData(buildLineData(z2L, allDates));
+    z2Series.b935.setData(buildLineData(z2B, allDates));
+
+    // 附圖 3
+    z3Series.r935.setData(buildCumPctData(allHistoricalRatioMaps.fund_00935, allDates, startIdx));
+    z3Series.r865b.setData(buildCumPctData(allHistoricalRatioMaps.fund_00865B, allDates, startIdx));
+    z3Series.r2330.setData(buildCumPctData(allHistoricalRatioMaps.fund_2330, allDates, startIdx));
+
+    lastRecalcStartIdx = startIdx;
+    const targetRange = { from: startIdx, to: allDates.length - 1 };
+    charts.forEach(c => c.timeScale().setVisibleLogicalRange(targetRange));
+  } finally {
+    isSyncing = false;
+  }
+  const visibleDates = allDates.slice(startIdx);
   detectAndDrawPatternLines(wCfg, allDates, visibleDates);
 }
 
@@ -2060,9 +2104,9 @@ document.querySelectorAll('#fundDropdownMenu .dropdown-item').forEach(item => {
     document.getElementById('fundDropdownMenu').classList.remove('open');
   });
 });
-document.querySelectorAll('.time-btn').forEach(btn => {
+document.querySelectorAll('.time-btn[data-window]').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.time-btn[data-window]').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     activeWindow = btn.getAttribute('data-window');
     renderAll();
