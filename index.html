@@ -1935,95 +1935,103 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = window.buildChipsMatrixHtml(targetD, activeRec);
         }
 
-// 2. 多尺度 Z-Score（17欄 × 5列比值矩陣表；冠軍黃框樣式與浮動視窗完全一致）
+// 2. 多尺度 Z-Score（17欄 × 5列比值矩陣表；直連 currentMetricsMap + rawMarketMap + window.calcUnifiedZScoreLast）
         else if (currentTab === 'tab2') {
           const z = aiStruct['2_zscore'] || {};
 
-          // ⚙️ 請確認這 6 個資料來源物件的變數名（格式須為 { "YYYY-MM-DD": 數值 }，若為陣列/Map 可貼給我幫你改寫）
-          const TAB2_BASE_OBJ = (typeof b865 !== 'undefined') ? b865 : {};
-          const TAB2_TARGETS = [
-            { label: '00935÷00865B',     color: '#00bcd4', dataObj: (typeof b935 !== 'undefined') ? b935 : {} },
-            { label: '00981A÷00865B',    color: '#b388ff', dataObj: (typeof b981a !== 'undefined') ? b981a : {} },      // ← 請換成實際變數名
-            { label: '野村優質÷00865B',  color: '#ffd54f', dataObj: (typeof bNomura !== 'undefined') ? bNomura : {} },  // ← 請換成實際變數名
-            { label: '施羅德樂活÷00865B', color: '#ff4081', dataObj: (typeof bSchroder !== 'undefined') ? bSchroder : {} }, // ← 請換成實際變數名
-            { label: '安聯高科技÷00865B', color: '#ff9100', dataObj: (typeof bAllianz !== 'undefined') ? bAllianz : {} }   // ← 請換成實際變數名
-          ];
-
-          // ⚙️ 漲幅計算口徑：'ratio' = 比值(X÷00865B)累積漲跌幅；若要改算分子本身價格，改為 'price'
+          // 漲幅口徑：'ratio' = 比值 (X ÷ 00865B) N 日累積漲跌幅；若要改算分子本身價格，改為 'price'
           const TAB2_RETURN_MODE = 'ratio';
 
-          // ⚙️ 15日 Z-Score 演算法（優先改呼叫你網頁既有的統一演算法函式，確保與圖表/浮動視窗 100% 一致）
-          const calcTab2Z15 = (ratioArr, endIdx) => {
-            if (typeof calcZ15Anchored === 'function') return calcZ15Anchored(ratioArr, endIdx); // ← 請換成你原本的函式名
-            if (endIdx < 14) return null;
+          const metricsSrc = (typeof currentMetricsMap !== 'undefined' && currentMetricsMap) ? currentMetricsMap : null;
+          const rawMap = (typeof rawMarketMap !== 'undefined' && rawMarketMap instanceof Map) ? rawMarketMap : null;
 
-            // 備用示範：3日 EMA + 60日標準差下限防塌陷錨定（係數 0.5 請依原版調整）
-            const alpha = 2 / (3 + 1);
-            const emaArr = new Array(endIdx + 1).fill(null);
-            let prevEma = null;
-            for (let i = 0; i <= endIdx; i++) {
-              const v = ratioArr[i];
-              if (!Number.isFinite(v)) continue;
-              prevEma = prevEma === null ? v : alpha * v + (1 - alpha) * prevEma;
-              emaArr[i] = prevEma;
+          // 統一讀取各標的某日收盤價 / 淨值
+          const getPrice = (targetKey, d) => {
+            if (targetKey === '00981A') {
+              const rawRec = rawMap ? rawMap.get(d) : null;
+              const arrVal = (rawRec && Array.isArray(rawRec.etf_981a)) ? Number(rawRec.etf_981a[0]) : NaN;
+              if (Number.isFinite(arrVal) && arrVal > 0) return arrVal;
+              // 備用：若日後 comp 內也加入 00981A 則自動接上
+              const compVal = Number(metricsSrc?.[d]?.comp?.['00981A']?.price);
+              return (Number.isFinite(compVal) && compVal > 0) ? compVal : null;
             }
-            const cur = emaArr[endIdx];
-            if (!Number.isFinite(cur)) return null;
-
-            const getStats = (arr, idx, win) => {
-              const vals = [];
-              for (let i = Math.max(0, idx - win + 1); i <= idx; i++) {
-                if (Number.isFinite(arr[i])) vals.push(arr[i]);
-              }
-              if (vals.length < win) return null;
-              const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-              const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
-              return { mean, std: Math.sqrt(variance) };
-            };
-
-            const s15 = getStats(emaArr, endIdx, 15);
-            if (!s15) return null;
-            const s60 = getStats(emaArr, endIdx, 60);
-            const denom = Math.max(s15.std, s60 ? s60.std * 0.5 : 0);
-            if (!Number.isFinite(denom) || denom <= 0) return null;
-            return (cur - s15.mean) / denom;
+            const compVal = Number(metricsSrc?.[d]?.comp?.[targetKey]?.price);
+            if (Number.isFinite(compVal) && compVal > 0) return compVal;
+            // 00935 額外備援讀 rawMarketMap.etf_935[0]
+            if (targetKey === '00935' && rawMap) {
+              const rawRec = rawMap.get(d);
+              const arrVal = (rawRec && Array.isArray(rawRec.etf_935)) ? Number(rawRec.etf_935[0]) : NaN;
+              if (Number.isFinite(arrVal) && arrVal > 0) return arrVal;
+            }
+            return null;
           };
 
-          // 1. 對齊 00865B 有效交易日時間軸（預設取點擊日期，無則取最新交易日）
+          const TAB2_TARGETS = [
+            { label: '00935÷00865B',     key: '00935',  color: '#00bcd4' },
+            { label: '00981A÷00865B',    key: '00981A', color: '#b388ff' },
+            { label: '野村優質÷00865B',  key: '野優質', color: '#ffd54f' },
+            { label: '施羅德樂活÷00865B', key: '施樂活', color: '#ff4081' },
+            { label: '安聯高科技÷00865B', key: '安科技', color: '#ff9100' }
+          ];
+
+          // 1. 以 00865B 有效交易日建立主時間軸（對齊點擊/懸停的基準日）
           const clickedDate = window.lastClickedChartDate || '';
-          const masterDates = Object.keys(TAB2_BASE_OBJ)
-            .filter(d => (!clickedDate || d <= clickedDate) && Number.isFinite(Number(TAB2_BASE_OBJ[d])) && Number(TAB2_BASE_OBJ[d]) > 0)
+          const candidateDates = metricsSrc ? Object.keys(metricsSrc) : [];
+          const masterDates = candidateDates
+            .filter(d => (!clickedDate || d <= clickedDate) && getPrice('00865B', d) !== null)
             .sort((a, b) => a.localeCompare(b));
+
           const baseIdx = masterDates.length - 1;
           const activeDate = baseIdx >= 0 ? masterDates[baseIdx] : '--';
+          const hasUnifiedZ = (typeof window.calcUnifiedZScoreLast === 'function');
 
-          // 2. 計算五列 × (8 個累積漲幅 + 8 個歷史 15日 Z-score)
+          // 2. 計算五列 × (1~8日累積漲幅 + 1~8日前 15日 Z-score)
           const rows = TAB2_TARGETS.map(t => {
-            const priceArr = masterDates.map(d => {
-              const v = Number(t.dataObj && t.dataObj[d]);
-              return Number.isFinite(v) && v > 0 ? v : null;
-            });
-            const ratioArr = masterDates.map((d, i) => {
-              const b = Number(TAB2_BASE_OBJ[d]);
-              const p = priceArr[i];
-              return p !== null && Number.isFinite(b) && b > 0 ? p / b : null;
-            });
-            const retSeries = TAB2_RETURN_MODE === 'price' ? priceArr : ratioArr;
+            // 先預建該標的截至 activeDate 的有效比值序列（剔除空值，完全對齊 884 / 1372 行的做法）
+            const validPairs = [];
+            for (let i = 0; i <= baseIdx; i++) {
+              const d = masterDates[i];
+              const p = getPrice(t.key, d);
+              const b = getPrice('00865B', d);
+              if (p !== null && b !== null) {
+                validPairs.push({ d, price: p, ratio: p / b });
+              }
+            }
 
+            const ratioByDate = new Map(validPairs.map((it, idx) => [it.d, { ratio: it.ratio, price: it.price, pos: idx }]));
             const values = [];
+
+            // 欄位 0~7：1日 ~ 8日累積漲幅（基準日 vs 往回推 N 個交易日）
+            const curEntry = baseIdx >= 0 ? ratioByDate.get(masterDates[baseIdx]) : null;
             for (let n = 1; n <= 8; n++) {
-              const cur = baseIdx >= 0 ? retSeries[baseIdx] : null;
-              const prev = baseIdx - n >= 0 ? retSeries[baseIdx - n] : null;
-              values.push((cur !== null && prev !== null && prev > 0) ? ((cur / prev) - 1) * 100 : null);
+              const prevDate = baseIdx - n >= 0 ? masterDates[baseIdx - n] : null;
+              const prevEntry = prevDate ? ratioByDate.get(prevDate) : null;
+              if (curEntry && prevEntry) {
+                const curVal = TAB2_RETURN_MODE === 'price' ? curEntry.price : curEntry.ratio;
+                const prevVal = TAB2_RETURN_MODE === 'price' ? prevEntry.price : prevEntry.ratio;
+                values.push(prevVal > 0 ? ((curVal / prevVal) - 1) * 100 : null);
+              } else {
+                values.push(null);
+              }
             }
+
+            // 欄位 8~15：1日前 ~ 8日前的 15日 Z-score（直接呼叫既有 window.calcUnifiedZScoreLast）
             for (let k = 1; k <= 8; k++) {
-              const idx = baseIdx - k;
-              values.push(idx >= 0 ? calcTab2Z15(ratioArr, idx) : null);
+              const targetD = baseIdx - k >= 0 ? masterDates[baseIdx - k] : null;
+              const entry = targetD ? ratioByDate.get(targetD) : null;
+              if (hasUnifiedZ && entry) {
+                const ratioSlice = validPairs.slice(0, entry.pos + 1).map(it => it.ratio);
+                const zVal = window.calcUnifiedZScoreLast(ratioSlice, 15);
+                values.push((typeof zVal === 'number' && Number.isFinite(zVal)) ? zVal : null);
+              } else {
+                values.push(null);
+              }
             }
+
             return { label: t.label, color: t.color, values };
           });
 
-          // 3. 逐欄取五檔最高值（完全沿用浮動視窗的平手容差 1e-6）
+          // 3. 逐欄取五檔最高值（平手容差 1e-6，完全比照浮動視窗）
           const colMax = Array.from({ length: 16 }, (_, c) => {
             let maxVal = -Infinity;
             rows.forEach(r => {
@@ -2033,7 +2041,7 @@ ${JSON.stringify(simSummary)}`;
             return maxVal;
           });
 
-          // 4. 產生 17 欄表頭（懸停可看對應交易日）
+          // 4. 產生 17 欄表頭（滑鼠懸停顯示對應的實際交易日）
           const thBase = 'padding:5px 7px; text-align:right; color:#9598a1; font-weight:normal; white-space:nowrap; border-bottom:1px solid #363a45;';
           const retThHtml = Array.from({ length: 8 }, (_, i) => {
             const d = baseIdx - (i + 1) >= 0 ? masterDates[baseIdx - (i + 1)] : '無';
@@ -2045,7 +2053,7 @@ ${JSON.stringify(simSummary)}`;
             return `<th style="${thBase}${sepBorder}" title="計算基準日：${d}">${i + 1}日前15日Z-score</th>`;
           }).join('');
 
-          // 5. 產生五列資料（冠軍黃框樣式、顏色、字重完全比照浮動視窗）
+          // 5. 產生五列資料（冠軍黃框樣式完全對齊浮動視窗）
           const bodyRowsHtml = rows.map(row => {
             const cells = row.values.map((val, c) => {
               const sepBorder = c === 8 ? ' border-left:1px solid #363a45;' : '';
@@ -2090,10 +2098,10 @@ ${JSON.stringify(simSummary)}`;
                    </tbody>
                  </table>
                </div>`
-            : `<div style="background:#131722; padding:12px 14px; border-radius:6px; border:1px solid #2a2e39; color:#787b86; font-size:12.5px;">尚無可用的基準日資料，請確認 TAB2_BASE_OBJ 與 TAB2_TARGETS 變數設定。</div>`;
+            : `<div style="background:#131722; padding:12px 14px; border-radius:6px; border:1px solid #2a2e39; color:#787b86; font-size:12.5px;">尚無可用的基準日資料（currentMetricsMap：${metricsSrc ? Object.keys(metricsSrc).length + '筆' : '未讀取到'}，calcUnifiedZScoreLast：${hasUnifiedZ ? 'OK' : '未定義'}）。</div>`;
 
-          // 同步保留：股債攻守 00935 ÷ 00865B 檢視列（配色已統一為紅漲綠跌；如不需保留可整段刪除）
-          const rawRec = (clickedDate && typeof rawMarketMap !== 'undefined') ? rawMarketMap.get(clickedDate) : null;
+          // 同步保留：股債攻守 00935 ÷ 00865B 檢視列（如不需保留可整段刪除）
+          const rawRec = (clickedDate && rawMap) ? rawMap.get(clickedDate) : null;
           const b15 = (z.bond_z15 !== undefined && z.bond_z15 !== null && Number.isFinite(Number(z.bond_z15)))
             ? Number(z.bond_z15)
             : ((rawRec && Array.isArray(rawRec.macro_4d) && Number.isFinite(Number(rawRec.macro_4d[1]))) ? Number(rawRec.macro_4d[1]) : null);
