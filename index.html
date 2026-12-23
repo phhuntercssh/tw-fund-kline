@@ -1967,11 +1967,11 @@ ${JSON.stringify(simSummary)}`;
           };
 
           const TAB2_TARGETS = [
-            { label: '00935÷00865B',     key: '00935',  color: '#00bcd4' },
-            { label: '00981A÷00865B',    key: '00981A', color: '#b388ff' },
-            { label: '野村優質÷00865B',  key: '野優質', color: '#ffd54f' },
-            { label: '施羅德樂活÷00865B', key: '施樂活', color: '#ff4081' },
-            { label: '安聯高科技÷00865B', key: '安科技', color: '#ff9100' }
+            { label: '935÷865B',     key: '00935',  color: '#00bcd4' },
+            { label: '981A÷865B',    key: '00981A', color: '#b388ff' },
+            { label: '野優質÷865B',  key: '野優質', color: '#ffd54f' },
+            { label: '施樂活÷865B', key: '施樂活', color: '#ff4081' },
+            { label: '安科技÷865B', key: '安科技', color: '#ff9100' }
           ];
 
           // 1. 以 00865B 有效交易日建立主時間軸（對齊點擊/懸停的基準日）
@@ -2050,7 +2050,7 @@ ${JSON.stringify(simSummary)}`;
           const zThHtml = Array.from({ length: 8 }, (_, i) => {
             const d = baseIdx - (i + 1) >= 0 ? masterDates[baseIdx - (i + 1)] : '無';
             const sepBorder = i === 0 ? ' border-left:1px solid #363a45;' : '';
-            return `<th style="${thBase}${sepBorder}" title="計算基準日：${d}">${i + 1}日前15日Z-score</th>`;
+            return `<th style="${thBase}${sepBorder}" title="計算基準日：${d}">${i + 1}日前15Z分</th>`;
           }).join('');
 
           // 5. 產生五列資料（冠軍黃框樣式完全對齊浮動視窗）
