@@ -1935,41 +1935,171 @@ ${JSON.stringify(simSummary)}`;
           bodyEl.innerHTML = window.buildChipsMatrixHtml(targetD, activeRec);
         }
 
-        // 2. 多尺度 Z-Score（主軸：四檔主動基金平均 ÷ 00935 ＋ 同步對照：00935 ÷ 00865B）
+// 2. 多尺度 Z-Score（17欄 × 5列比值矩陣表；冠軍黃框樣式與浮動視窗完全一致）
         else if (currentTab === 'tab2') {
           const z = aiStruct['2_zscore'] || {};
-          const items = [
-            { label: '15日 短線雷達', val: Number(z.z15_avg ?? 0) },
-            { label: '40日 波段主軸', val: Number(z.z40_avg ?? 0) },
-            { label: '60日 季線趨勢', val: Number(z.z60_avg ?? 0) }
+
+          // ⚙️ 請確認這 6 個資料來源物件的變數名（格式須為 { "YYYY-MM-DD": 數值 }，若為陣列/Map 可貼給我幫你改寫）
+          const TAB2_BASE_OBJ = (typeof b865 !== 'undefined') ? b865 : {};
+          const TAB2_TARGETS = [
+            { label: '00935÷00865B',     color: '#00bcd4', dataObj: (typeof b935 !== 'undefined') ? b935 : {} },
+            { label: '00981A÷00865B',    color: '#b388ff', dataObj: (typeof b981a !== 'undefined') ? b981a : {} },      // ← 請換成實際變數名
+            { label: '野村優質÷00865B',  color: '#ffd54f', dataObj: (typeof bNomura !== 'undefined') ? bNomura : {} },  // ← 請換成實際變數名
+            { label: '施羅德樂活÷00865B', color: '#ff4081', dataObj: (typeof bSchroder !== 'undefined') ? bSchroder : {} }, // ← 請換成實際變數名
+            { label: '安聯高科技÷00865B', color: '#ff9100', dataObj: (typeof bAllianz !== 'undefined') ? bAllianz : {} }   // ← 請換成實際變數名
           ];
-          const barsHtml = items.map(it => {
-            const clamped = Math.max(-2.5, Math.min(2.5, it.val));
-            const pct = (Math.abs(clamped) / 2.5) * 50; // 最大佔半邊 50%
-            const isPos = clamped >= 0;
-            const barColor = isPos ? '#00e676' : '#ff5252';
-            const leftPos = isPos ? '50%' : `${50 - pct}%`;
-            return `
-              <div style="display:flex; align-items:center; gap:12px; margin:10px 0;">
-                <div style="width:110px; font-size:12.5px; color:#b2b5be;">${it.label}</div>
-                <div style="flex:1; height:18px; background:#1e222d; border-radius:9px; position:relative; border:1px solid #2a2e39;">
-                  <div style="position:absolute; left:50%; top:0; bottom:0; width:2px; background:#ffd54f; z-index:2;" title="0 軸基準線"></div>
-                  <div style="position:absolute; left:${leftPos}; width:${pct}%; top:2px; bottom:2px; background:${barColor}; border-radius:6px;"></div>
-                </div>
-                <div style="width:60px; text-align:right; font-weight:bold; color:${barColor};">${it.val > 0 ? '+' + it.val.toFixed(2) : it.val.toFixed(2)}</div>
-              </div>`;
+
+          // ⚙️ 漲幅計算口徑：'ratio' = 比值(X÷00865B)累積漲跌幅；若要改算分子本身價格，改為 'price'
+          const TAB2_RETURN_MODE = 'ratio';
+
+          // ⚙️ 15日 Z-Score 演算法（優先改呼叫你網頁既有的統一演算法函式，確保與圖表/浮動視窗 100% 一致）
+          const calcTab2Z15 = (ratioArr, endIdx) => {
+            if (typeof calcZ15Anchored === 'function') return calcZ15Anchored(ratioArr, endIdx); // ← 請換成你原本的函式名
+            if (endIdx < 14) return null;
+
+            // 備用示範：3日 EMA + 60日標準差下限防塌陷錨定（係數 0.5 請依原版調整）
+            const alpha = 2 / (3 + 1);
+            const emaArr = new Array(endIdx + 1).fill(null);
+            let prevEma = null;
+            for (let i = 0; i <= endIdx; i++) {
+              const v = ratioArr[i];
+              if (!Number.isFinite(v)) continue;
+              prevEma = prevEma === null ? v : alpha * v + (1 - alpha) * prevEma;
+              emaArr[i] = prevEma;
+            }
+            const cur = emaArr[endIdx];
+            if (!Number.isFinite(cur)) return null;
+
+            const getStats = (arr, idx, win) => {
+              const vals = [];
+              for (let i = Math.max(0, idx - win + 1); i <= idx; i++) {
+                if (Number.isFinite(arr[i])) vals.push(arr[i]);
+              }
+              if (vals.length < win) return null;
+              const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+              const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
+              return { mean, std: Math.sqrt(variance) };
+            };
+
+            const s15 = getStats(emaArr, endIdx, 15);
+            if (!s15) return null;
+            const s60 = getStats(emaArr, endIdx, 60);
+            const denom = Math.max(s15.std, s60 ? s60.std * 0.5 : 0);
+            if (!Number.isFinite(denom) || denom <= 0) return null;
+            return (cur - s15.mean) / denom;
+          };
+
+          // 1. 對齊 00865B 有效交易日時間軸（預設取點擊日期，無則取最新交易日）
+          const clickedDate = window.lastClickedChartDate || '';
+          const masterDates = Object.keys(TAB2_BASE_OBJ)
+            .filter(d => (!clickedDate || d <= clickedDate) && Number.isFinite(Number(TAB2_BASE_OBJ[d])) && Number(TAB2_BASE_OBJ[d]) > 0)
+            .sort((a, b) => a.localeCompare(b));
+          const baseIdx = masterDates.length - 1;
+          const activeDate = baseIdx >= 0 ? masterDates[baseIdx] : '--';
+
+          // 2. 計算五列 × (8 個累積漲幅 + 8 個歷史 15日 Z-score)
+          const rows = TAB2_TARGETS.map(t => {
+            const priceArr = masterDates.map(d => {
+              const v = Number(t.dataObj && t.dataObj[d]);
+              return Number.isFinite(v) && v > 0 ? v : null;
+            });
+            const ratioArr = masterDates.map((d, i) => {
+              const b = Number(TAB2_BASE_OBJ[d]);
+              const p = priceArr[i];
+              return p !== null && Number.isFinite(b) && b > 0 ? p / b : null;
+            });
+            const retSeries = TAB2_RETURN_MODE === 'price' ? priceArr : ratioArr;
+
+            const values = [];
+            for (let n = 1; n <= 8; n++) {
+              const cur = baseIdx >= 0 ? retSeries[baseIdx] : null;
+              const prev = baseIdx - n >= 0 ? retSeries[baseIdx - n] : null;
+              values.push((cur !== null && prev !== null && prev > 0) ? ((cur / prev) - 1) * 100 : null);
+            }
+            for (let k = 1; k <= 8; k++) {
+              const idx = baseIdx - k;
+              values.push(idx >= 0 ? calcTab2Z15(ratioArr, idx) : null);
+            }
+            return { label: t.label, color: t.color, values };
+          });
+
+          // 3. 逐欄取五檔最高值（完全沿用浮動視窗的平手容差 1e-6）
+          const colMax = Array.from({ length: 16 }, (_, c) => {
+            let maxVal = -Infinity;
+            rows.forEach(r => {
+              const v = r.values[c];
+              if (typeof v === 'number' && Number.isFinite(v) && v > maxVal) maxVal = v;
+            });
+            return maxVal;
+          });
+
+          // 4. 產生 17 欄表頭（懸停可看對應交易日）
+          const thBase = 'padding:5px 7px; text-align:right; color:#9598a1; font-weight:normal; white-space:nowrap; border-bottom:1px solid #363a45;';
+          const retThHtml = Array.from({ length: 8 }, (_, i) => {
+            const d = baseIdx - (i + 1) >= 0 ? masterDates[baseIdx - (i + 1)] : '無';
+            return `<th style="${thBase}" title="比較基準日：${d}">${i + 1}日漲幅</th>`;
+          }).join('');
+          const zThHtml = Array.from({ length: 8 }, (_, i) => {
+            const d = baseIdx - (i + 1) >= 0 ? masterDates[baseIdx - (i + 1)] : '無';
+            const sepBorder = i === 0 ? ' border-left:1px solid #363a45;' : '';
+            return `<th style="${thBase}${sepBorder}" title="計算基準日：${d}">${i + 1}日前15日Z-score</th>`;
           }).join('');
 
-          // 同步讀取 00935 ÷ 00865B（優先讀報告內 bond_z*，舊紀錄自動退回 rawMarketMap.macro_4d[1]）
-          const targetD = window.lastClickedChartDate || '';
-          const rawRec = (targetD && typeof rawMarketMap !== 'undefined') ? rawMarketMap.get(targetD) : null;
+          // 5. 產生五列資料（冠軍黃框樣式、顏色、字重完全比照浮動視窗）
+          const bodyRowsHtml = rows.map(row => {
+            const cells = row.values.map((val, c) => {
+              const sepBorder = c === 8 ? ' border-left:1px solid #363a45;' : '';
+              if (typeof val !== 'number' || !Number.isFinite(val)) {
+                return `<td style="padding:4px 6px; text-align:right; color:#787b86; white-space:nowrap; border-bottom:1px solid #2a2e39;${sepBorder}">--</td>`;
+              }
+              const maxVal = colMax[c];
+              const isFirst = (maxVal > -Infinity) && (Math.abs(val - maxVal) < 1e-6);
+              const cleanVal = Math.abs(val) < 0.005 ? 0 : val;
+              const textColor = cleanVal > 0 ? '#ef5350' : (cleanVal < 0 ? '#26a69a' : '#d1d4dc');
+              const boxStyle = isFirst
+                ? 'border:1.5px solid #ffd54f; border-radius:4px; padding:1px 4px; background:rgba(255,213,79,0.14); display:inline-block;'
+                : 'padding:1px 4px; display:inline-block;';
+              const suffix = c < 8 ? '%' : '';
+              const sign = cleanVal >= 0 ? '+' : '';
+
+              return `<td style="padding:3px 4px; text-align:right; white-space:nowrap; border-bottom:1px solid #2a2e39;${sepBorder}">
+                <span style="${boxStyle} color:${textColor}; font-weight:bold;">
+                  ${sign}${cleanVal.toFixed(2)}${suffix}
+                </span>
+              </td>`;
+            }).join('');
+
+            return `<tr>
+              <td style="padding:4px 10px 4px 6px; color:${row.color}; font-weight:bold; white-space:nowrap; position:sticky; left:0; z-index:2; background:#131722; border-right:1px solid #363a45; border-bottom:1px solid #2a2e39;">${row.label}</td>
+              ${cells}
+            </tr>`;
+          }).join('');
+
+          const tableHtml = baseIdx >= 0
+            ? `<div style="width:100%; overflow-x:auto; background:#131722; border-radius:6px; border:1px solid #2a2e39;">
+                 <table style="border-collapse:collapse; width:max-content; min-width:100%; font-size:12px; font-variant-numeric:tabular-nums;">
+                   <thead style="background:#1e222d;">
+                     <tr>
+                       <th style="padding:5px 10px 5px 6px; text-align:left; color:#d1d4dc; font-weight:bold; white-space:nowrap; position:sticky; left:0; z-index:3; background:#1e222d; border-right:1px solid #363a45; border-bottom:1px solid #363a45;">對象</th>
+                       ${retThHtml}
+                       ${zThHtml}
+                     </tr>
+                   </thead>
+                   <tbody>
+                     ${bodyRowsHtml}
+                   </tbody>
+                 </table>
+               </div>`
+            : `<div style="background:#131722; padding:12px 14px; border-radius:6px; border:1px solid #2a2e39; color:#787b86; font-size:12.5px;">尚無可用的基準日資料，請確認 TAB2_BASE_OBJ 與 TAB2_TARGETS 變數設定。</div>`;
+
+          // 同步保留：股債攻守 00935 ÷ 00865B 檢視列（配色已統一為紅漲綠跌；如不需保留可整段刪除）
+          const rawRec = (clickedDate && typeof rawMarketMap !== 'undefined') ? rawMarketMap.get(clickedDate) : null;
           const b15 = (z.bond_z15 !== undefined && z.bond_z15 !== null && Number.isFinite(Number(z.bond_z15)))
             ? Number(z.bond_z15)
             : ((rawRec && Array.isArray(rawRec.macro_4d) && Number.isFinite(Number(rawRec.macro_4d[1]))) ? Number(rawRec.macro_4d[1]) : null);
           const b40 = (z.bond_z40 !== undefined && z.bond_z40 !== null && Number.isFinite(Number(z.bond_z40))) ? Number(z.bond_z40) : null;
           const b60 = (z.bond_z60 !== undefined && z.bond_z60 !== null && Number.isFinite(Number(z.bond_z60))) ? Number(z.bond_z60) : null;
-          const fmtBz = (v) => v === null ? '--' : `<b style="color:${v >= 0 ? '#00e676' : '#ff5252'};">${v >= 0 ? '+' : ''}${v.toFixed(2)}</b>`;
-
+          const fmtBz = (v) => v === null ? '--' : `<b style="color:${v > 0 ? '#ef5350' : (v < 0 ? '#26a69a' : '#d1d4dc')};">${v >= 0 ? '+' : ''}${v.toFixed(2)}</b>`;
           const bondBarHtml = (b15 !== null || b40 !== null || b60 !== null)
             ? `<div style="margin-top:8px; padding:6px 12px; background:#1e222d; border:1px solid #485c7b; border-radius:5px; font-size:12.5px; display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
                  <span style="color:#ea80fc; font-weight:bold;">🛡️ 股債攻守同步檢視（00935 ÷ 00865B）：</span>
@@ -1980,19 +2110,15 @@ ${JSON.stringify(simSummary)}`;
             : '';
 
           bodyEl.innerHTML = `
-            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
               <span>📊 <strong>結構判讀：</strong>${z.summary || '--'}</span>
-              <span style="display:flex; gap:6px; align-items:center;">
-                <span style="background:#00bcd422; color:#00bcd4; padding:2px 8px; border-radius:4px; font-size:11.5px;">主軸：四檔平均÷00935</span>
+              <span style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span style="font-size:11px; color:#787b86;">基準日：${activeDate}</span>
+                <span style="font-size:11px; color:#ffd54f; border:1px solid #ffd54f; border-radius:3px; padding:0 5px;">黃框 = 第一名</span>
                 <span style="background:#2962ff33; color:#4dabf7; padding:2px 8px; border-radius:4px; font-size:12px;">狀態：${z.status || '--'}</span>
               </span>
             </div>
-            <div style="background:#131722; padding:8px 14px; border-radius:6px; border:1px solid #2a2e39;">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:#787b86; padding:0 60px 0 110px;">
-                <span>-2.5 (超賣)</span><span>0.0 軸</span><span>+2.5 (超買)</span>
-              </div>
-              ${barsHtml}
-            </div>
+            ${tableHtml}
             ${bondBarHtml}`;
         }
 
